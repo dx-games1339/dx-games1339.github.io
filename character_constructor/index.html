@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Character Constructor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Alegreya:wght@500;700&family=Alegreya+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#12161c;--panel:#1a2029;--raise:#222a35;--line:#2d3744;--ink:#e7e3d9;--mute:#8f98a6;--acc:#7cc4b4;--up:#8fd18a;--down:#e08a7a;--cell:34px;
+--serif:"Alegreya",Georgia,serif;--sans:"Alegreya Sans",system-ui,sans-serif;color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 var(--sans)}
+h1,h2,h3{font-family:var(--serif);margin:0;font-weight:700}
+h2{font-size:1.4rem}h3{font-size:1.1rem;margin-bottom:8px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:12px 20px;border-bottom:1px solid var(--line)}
+header h1{font-size:1.5rem}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.btn{font:inherit;color:var(--ink);background:var(--raise);border:1px solid var(--line);border-radius:4px;padding:7px 14px;cursor:pointer}
+.btn:hover:not(:disabled){border-color:var(--acc)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.sm{padding:5px 10px}
+.btn.pri{background:var(--acc);color:#0f1a18;border-color:var(--acc);font-weight:700}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:7px 9px;width:100%}
+textarea{resize:vertical}
+label{display:block;color:var(--mute);font-size:.9rem;margin-bottom:12px}
+label>input,label>select,label>textarea,label>.row{margin-top:4px;color:var(--ink)}
+.row{display:flex;gap:8px;align-items:center}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px}
+.ph{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+
+/* lifestages */
+#meter{border-bottom:1px solid var(--line);background:var(--panel);position:relative}
+.track{display:flex;overflow-x:auto;gap:4px;padding:10px 20px 14px;scrollbar-width:thin}
+.seg{flex:0 0 auto;font:inherit;color:var(--mute);background:none;border:0;border-bottom:3px solid var(--line);padding:6px 14px 6px 8px;cursor:pointer;display:flex;gap:8px;align-items:center;white-space:nowrap}
+.seg b{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1px solid var(--line);font-size:.8rem}
+.seg.done{color:var(--ink);border-color:var(--acc)}
+.seg.done b{background:var(--acc);color:#0f1a18;border-color:var(--acc)}
+.seg.cur{color:var(--ink);border-color:var(--ink)}
+.seg.cur b{border-color:var(--ink)}
+.seg:disabled{opacity:.4;cursor:not-allowed}
+#wizard{overflow-x:clip;display:flex;gap:16px;align-items:stretch;padding:24px 20px;max-width:1280px;margin:auto;min-height:70vh}
+.side{flex:0 0 96px;font:inherit;font-weight:700;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.side:hover:not(:disabled){border-color:var(--acc);color:var(--acc)}
+.side:disabled{opacity:.3;cursor:not-allowed}
+.stage{flex:1;min-width:0;max-width:760px;margin:0 auto}
+.lead{color:var(--mute);font-size:1.1rem;margin:6px 0 20px;max-width:62ch}
+.field{margin-bottom:22px}
+.opts{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+.opt{font:inherit;text-align:left;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:4px;padding:9px 12px;cursor:pointer}
+.opt small{display:block;color:var(--mute);font-size:.85rem}
+.opt:hover{border-color:var(--mute)}
+.opt.on{border-color:var(--acc);background:#1d2b2b}
+.sl{position:relative;margin:34px 0 18px;--t:24px;--p:calc(var(--t)/2 + (100% - var(--t))*var(--h))}
+.pb{-webkit-appearance:none;appearance:none;display:block;width:100%;height:28px;background:none;border:0;padding:0;margin:0;cursor:pointer;position:relative;z-index:1}
+.pb::-webkit-slider-runnable-track{height:12px;border-radius:6px;background:linear-gradient(90deg,transparent var(--p),#2b3340 var(--p)),var(--grad)}
+.pb::-moz-range-track{height:12px;border-radius:6px;background:linear-gradient(90deg,transparent var(--p),#2b3340 var(--p)),var(--grad)}
+.pb::-webkit-slider-thumb{-webkit-appearance:none;box-sizing:border-box;width:24px;height:24px;margin-top:-6px;border-radius:50%;background:#f1efe8;border:2px solid #0f1318}
+.pb::-moz-range-thumb{box-sizing:border-box;width:24px;height:24px;border-radius:50%;background:#f1efe8;border:2px solid #0f1318}
+.halo .pb::-webkit-slider-thumb{box-shadow:0 0 calc(var(--h)*20px) calc(var(--h)*var(--h)*5px) rgba(70,230,130,calc(var(--h)*.95))}
+.halo .pb::-moz-range-thumb{box-shadow:0 0 calc(var(--h)*20px) calc(var(--h)*var(--h)*5px) rgba(70,230,130,calc(var(--h)*.95))}
+.glow{position:absolute;left:var(--p);top:14px;width:calc(36px + var(--h)*var(--h)*84px);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;background:radial-gradient(circle,rgba(70,230,130,calc(var(--h)*var(--h)*.7)),transparent 68%)}
+.sl.halo{margin-top:46px}
+.stagebtns{float:right;display:flex;gap:8px}
+.rg{--grad:linear-gradient(90deg,#c0392b,#e2bf3d 50%,#3f9f5a)}
+.gg{--grad:linear-gradient(90deg,#6b7480,#3ddc84)}
+.acc{--grad:linear-gradient(90deg,var(--acc),var(--acc))}
+.ends{display:flex;justify-content:space-between;margin-top:6px;color:var(--mute)}
+.carry .st{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px dashed var(--line)}
+.carry .st:last-of-type{border:0}
+.up{color:var(--up)}.down{color:var(--down)}
+.notes{margin:10px 0 0;padding-left:18px;color:var(--mute);font-size:.92rem}
+
+/* sheet */
+.sheet{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr) 392px;gap:16px;padding:16px 20px;height:calc(100vh - 66px);min-height:560px;max-width:1700px;margin:auto;align-items:stretch}
+.col{min-height:0;overflow-y:auto}
+.ident{display:grid;grid-template-columns:minmax(200px,280px) minmax(0,1fr);gap:24px;align-content:start}
+.ident .portrait{margin:0}
+.right{display:flex;flex-direction:column;gap:16px;min-height:0}
+.right>.panel{min-height:0;overflow:auto}
+.selp{flex:1 1 0}.bagp{flex:2 1 0}
+.stat>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.portrait{aspect-ratio:3/4;border:2px dashed var(--line);border-radius:4px;display:grid;place-items:center;color:var(--mute);margin-bottom:16px;background:repeating-linear-gradient(45deg,transparent 0 10px,#ffffff06 10px 20px)}
+.stat{display:grid;grid-template-columns:100px 1fr 36px 24px;gap:10px;align-items:center;padding:7px 0}
+.stat input[type=range]{padding:0;border:0;background:none;accent-color:var(--acc)}
+.stat output{text-align:right;font-variant-numeric:tabular-nums}
+.x{background:none;border:0;color:var(--mute);cursor:pointer;font-size:1.1rem}
+.x:hover{color:var(--down)}
+.tip{position:relative}
+.tip::after{content:attr(data-tip);position:absolute;left:0;bottom:calc(100% + 4px);width:max-content;max-width:280px;background:#0c0f13;border:1px solid var(--line);border-radius:4px;padding:8px 10px;font-size:.88rem;line-height:1.35;opacity:0;pointer-events:none;transition:opacity .12s;z-index:30}
+.tip:hover::after,.tip:focus-within::after{opacity:1}
+.bagwrap{overflow-x:auto;padding-bottom:6px}
+.bag{display:grid;grid-template-columns:repeat(10,var(--cell));grid-template-rows:repeat(8,var(--cell));width:calc(var(--cell)*10);border:1px solid var(--line)}
+.slot{border:1px solid #ffffff0d;background:#ffffff05}
+.item{z-index:2;margin:2px;border:1px solid;border-radius:3px;padding:3px 5px;font-size:.78rem;line-height:1.15;overflow:hidden;cursor:grab;position:relative;word-break:break-word}
+.item button{position:absolute;top:0;right:0;background:#0006;color:var(--ink);border:0;cursor:pointer;opacity:0;padding:0 5px}
+.item:hover button,.item button:focus{opacity:1}
+.presets{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.selrow{display:grid;grid-template-columns:1fr 150px;gap:10px;align-items:center;margin-bottom:8px;color:var(--ink);font-size:.92rem}.selrow select{margin:0;padding:3px 6px;font-size:.88rem}
+.sw{width:18px;height:18px;border-radius:50%;border:1px solid #fff5;flex:none;display:grid;place-items:center;font-size:.7rem}
+.sel h3:not(:first-child){margin-top:18px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--raise);border:1px solid var(--acc);padding:9px 16px;border-radius:4px;z-index:50}
+.item{touch-action:none;user-select:none;-webkit-user-select:none}
+.item.drag{z-index:6;opacity:.85;cursor:grabbing;box-shadow:0 4px 14px #0008}
+.item.bad{outline:2px solid var(--down)}
+#tabs{display:none;position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+#tabs button{flex:1;min-width:0;font:inherit;font-size:.92rem;color:var(--mute);background:none;border:0;border-top:3px solid transparent;padding:12px 2px;cursor:pointer;overflow:hidden;text-overflow:ellipsis}
+#tabs button[aria-current=true]{color:var(--ink);border-top-color:var(--acc)}
+@media(hover:none){.item button{opacity:1;padding:2px 8px}}
+/* tablet and phone: one section at a time, switched from a bottom tab bar */
+@media(max-width:1100px){
+ :root{--cell:min(34px,calc((100vw - 80px)/10))}
+ #tabs{display:flex}
+ .sheet{grid-template-columns:minmax(0,1fr);height:auto;min-height:0;max-width:760px;padding:14px 14px calc(84px + env(safe-area-inset-bottom))}
+ .col,.right>.panel{overflow:visible}
+ .right{display:contents}
+ .sheet>.stats,.sheet>.ctr,.right>.panel{display:none!important}
+ .sheet[data-tab=stats]>.stats{display:block!important}
+ .sheet[data-tab=ctr]>.ctr{display:grid!important}
+ .sheet[data-tab=sel] .selp,.sheet[data-tab=bag] .bagp{display:block!important}
+ .ident{grid-template-columns:1fr;gap:16px}
+ .ident .portrait{margin:0 auto;max-width:220px;width:100%}
+ .tip::after{max-width:min(280px,78vw)}
+ #toast{bottom:calc(76px + env(safe-area-inset-bottom));max-width:90vw}
+}
+@media(max-width:700px){
+ header{padding:10px 12px;gap:8px}
+ header h1{font-size:1.25rem}
+ .actions{width:100%}
+ .actions .btn{flex:1;padding:8px 4px;font-size:.88rem}
+ .track{padding:8px 12px 12px}
+ #wizard{padding:16px 16px calc(90px + env(safe-area-inset-bottom));min-height:0}
+ .lead{font-size:1rem;margin-bottom:12px}
+ .opts{grid-template-columns:1fr}
+ .side{position:fixed;bottom:0;width:50%;flex:none;height:calc(58px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);border-radius:0;z-index:20}
+ .side.prev{left:0}.side.next{right:0}
+ .selrow{grid-template-columns:1fr 1fr}
+ .selrow select{font-size:16px;padding:6px}
+ .stat{grid-template-columns:90px 1fr 34px 24px}
+ .stat input[type=range]{height:34px}
+ .panel{padding:14px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Character Constructor</h1>
+  <div class="actions">
+    <button class="btn" id="b-export" onclick="exportChar()">Export</button>
+    <button class="btn" onclick="$('#file').click()">Import</button>
+    <button class="btn" onclick="createNew()">Create new</button>
+    <button class="btn" id="b-change" onclick="changeChar()">Change</button>
+    <input type="file" id="file" accept="application/json,.json" hidden onchange="importChar(this)">
+  </div>
+</header>
+<nav id="meter" aria-label="Lifestages" hidden></nav>
+<main id="wizard" hidden></main>
+<main id="sheet" class="sheet" data-tab="ctr" hidden></main>
+<nav id="tabs" aria-label="Character sections" hidden>
+  <button data-t="stats" onclick="setTab('stats')">Stats</button><button data-t="ctr" onclick="setTab('ctr')">Character</button><button data-t="sel" onclick="setTab('sel')">Selectables</button><button data-t="bag" onclick="setTab('bag')">Belongings</button>
+</nav>
+<div id="toast" role="status" hidden></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clamp=v=>Math.max(-10,Math.min(10,v));
+const fmt=n=>n>0?'+'+n:String(n);
+const uid=()=>Math.random().toString(36).slice(2,9);
+const COLS=10,ROWS=8,KEY='character-constructor.v1';
+
+/* ---------- Data definitions (extend these lists) ---------- */
+const BASE_STATS=[
+ {key:'opportunism',label:'Opportunism',tip:'How readily the character seizes chances, even at others’ expense. High: exploits every opening. Low: passes up advantages and plays fair.'},
+ {key:'aggression',label:'Aggression',tip:'How quickly the character meets conflict with force. High: confrontational and quick to fight. Low: peaceable and conflict-averse.'},
+ {key:'caution',label:'Caution',tip:'How carefully the character weighs risk. High: wary and plans ahead. Low: reckless and acts on impulse.'}
+];
+const SELECTABLES=[
+ {key:'clothing',label:'Clothing',options:[
+  {v:'standard',l:'Standard dress',h:'Everyday, practical attire.'},
+  {v:'extraordinary',l:'Extraordinary dress',h:'Ceremonial, unusual or striking attire.'}]},
+ {key:'colour',label:'Favourite colour',options:[
+  {v:'red',l:'Red',c:'#c0392b'},{v:'green',l:'Green',c:'#3f8f5a'},{v:'white',l:'White',c:'#f2f2f2'},
+  {v:'black',l:'Black',c:'#161616'},{v:'blue',l:'Blue',c:'#3a6fc4'},{v:'yellow',l:'Yellow',c:'#e2bf3d'},
+  {v:'purple',l:'Purple',c:'#8250b5'},{v:'unknown',l:'Does not know',c:null}]}
+];
+const bump=(stats,fx={},m=1)=>{for(const k in fx)stats[k]=clamp(stats[k]+fx[k]*m)};
+const opt=(stage,key,c)=>stage.fields.find(f=>f.key===key).options.find(o=>o.value===c[key])||{};
+
+/* Lifestages run in order. apply(choices, stats, ctx) mutates stats; ctx.choices holds earlier
+   lifestages' choices (keyed by id), so later stages can react to them.
+   Field types: {type:'slider', key, left, right, track:'rg'|'gg'|'acc', halo?} (value 0-100, default 50)
+   or option fields {key, label, options:[{value,label,hint,fx}]} for future use. */
+const bi=(c,k)=>(c[k]??50)/50-1; /* slider value as -1..+1 */
+const LIFESTAGES=[
+ {id:'childhood',title:'Childhood',
+  description:'This defines the character’s general perception of its childhood.',
+  fields:[
+   {type:'slider',key:'quality',left:'Bad',right:'Good',track:'rg'},
+   {type:'slider',key:'memorability',left:'Unremarkable',right:'Memorable',track:'gg',halo:true}],
+  apply(c,stats){
+   const g=bi(c,'quality'),bad=Math.max(0,-g),good=Math.max(0,g),mult=.5+(c.memorability??50)/100;
+   bump(stats,{opportunism:1.5*bad-good,aggression:3*bad-2*good,caution:2*bad-good},mult)}},
+ {id:'occupation',title:'Occupation',
+  description:'This defines what the character does for a living and how it feels about the work.',
+  fields:[
+   {type:'slider',key:'income',left:'Poor',right:'Profitable',track:'acc'},
+   {type:'slider',key:'drive',left:'Labour',right:'Passion',track:'acc'}],
+  apply(c,stats,ctx){
+   const p=bi(c,'income'),d=bi(c,'drive'),poor=Math.max(0,-p),rich=Math.max(0,p),lab=Math.max(0,-d),pas=Math.max(0,d);
+   bump(stats,{opportunism:2*poor+rich+lab-pas,aggression:poor+pas,caution:2*poor-rich+lab-pas});
+   if(poor>.5&&bi(ctx.choices.childhood||{},'quality')<-.5)bump(stats,{caution:1})}}
+];
+
+/* ---------- State ---------- */
+const blank=()=>({version:1,name:'',age:25,race:'Human',gender:'male',description:'',
+ stats:{opportunism:0,aggression:0,caution:0},custom:[],selectables:{clothing:'standard',colour:'unknown'},belongings:[],lifestages:{}});
+let ch=null,wiz=null,drag=null,tab='ctr';
+
+function normalise(o){
+ if(!o||typeof o!=='object'||Array.isArray(o))throw new Error('bad file');
+ const b=blank(),n=(v,d)=>Number.isFinite(+v)&&v!==''&&v!==null?+v:d;
+ const r={...b,name:String(o.name??''),age:o.age===''?'':n(o.age,25),race:String(o.race??'Human'),gender:o.gender==='female'?'female':'male',
+  description:String(o.description??''),stats:{},custom:[],selectables:{...b.selectables,...(o.selectables&&typeof o.selectables==='object'?o.selectables:{})},
+  belongings:[],lifestages:o.lifestages&&typeof o.lifestages==='object'?o.lifestages:{}};
+ for(const k in b.stats)r.stats[k]=clamp(Math.round(n(o.stats?.[k],0)));
+ (Array.isArray(o.custom)?o.custom:[]).forEach(c=>r.custom.push({name:String(c?.name||'Unnamed'),value:clamp(Math.round(n(c?.value,0)))}));
+ (Array.isArray(o.belongings)?o.belongings:[]).forEach(i=>{
+  const it={id:String(i?.id||uid()),name:String(i?.name||'Item'),w:Math.round(n(i?.w,1)),h:Math.round(n(i?.h,1)),x:Math.round(n(i?.x,0)),y:Math.round(n(i?.y,0))};
+  if(fits(it,r.belongings))r.belongings.push(it)});
+ return r}
+function save(){try{if(ch)localStorage.setItem(KEY,JSON.stringify(ch))}catch(e){}}
+function toast(t){const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,2600)}
+
+/* ---------- Lifestage engine ---------- */
+function run(choices,upto){
+ const stats={opportunism:0,aggression:0,caution:0},notes=[];
+ for(let i=0;i<=upto;i++){const s=LIFESTAGES[i];
+  s.apply(choices[s.id]||{},stats,{choices,note:t=>notes.push(t)});
+  for(const k in stats)stats[k]=Math.round(stats[k])}
+ return {stats,notes}}
+const complete=s=>s.fields.every(f=>f.type==='slider'||wiz.choices[s.id]?.[f.key]);
+const reachable=i=>LIFESTAGES.slice(0,i).every(complete);
+
+function startWizard(isNew){wiz={i:0,choices:isNew?{}:JSON.parse(JSON.stringify(ch.lifestages||{})),isNew};render()}
+function createNew(){if(ch&&!wiz&&!confirm('Start a new character? The current one stays saved until you finish the new one, so export it first if you want to keep it.'))return;startWizard(true)}
+function changeChar(){if(!ch)return toast('There is no character to change yet.');startWizard(false)}
+function pick(sid,k,v){(wiz.choices[sid]??={})[k]=v;renderWizard()}
+function randomize(){
+ const s=LIFESTAGES[wiz.i],c=wiz.choices[s.id]??={};
+ s.fields.forEach(f=>{c[f.key]=f.type==='slider'?Math.floor(Math.random()*101):f.options[Math.floor(Math.random()*f.options.length)].value});
+ renderWizard()}
+function slide(sid,k,el){(wiz.choices[sid]??={})[k]=+el.value;el.closest('.sl').style.setProperty('--h',el.value/100)}
+function jump(i){if(reachable(i)){wiz.i=i;renderWizard()}}
+function go(d){
+ if(d>0){const last=wiz.i===LIFESTAGES.length-1;if(!complete(LIFESTAGES[wiz.i]))return;if(last)return finish();wiz.i++}
+ else if(wiz.i>0)wiz.i--;
+ renderWizard();scrollTo(0,0)}
+function finish(){
+ const r=run(wiz.choices,LIFESTAGES.length-1);
+ if(wiz.isNew||!ch)ch=blank();
+ ch.stats={...r.stats};ch.lifestages=JSON.parse(JSON.stringify(wiz.choices));
+ wiz=null;save();render()}
+
+function renderWizard(){
+ const s=LIFESTAGES[wiz.i],c=wiz.choices[s.id]||{},last=wiz.i===LIFESTAGES.length-1,ok=complete(s);
+ const done=LIFESTAGES.filter(complete).length;
+ const field=f=>f.type==='slider'?
+  `<div class="field"><div class="sl ${f.halo?'halo':''}" style="--h:${(c[f.key]??50)/100}">${f.halo?'<div class="glow"></div>':''}
+    <input type="range" class="pb ${f.track}" min="0" max="100" step="1" value="${c[f.key]??50}" aria-label="${esc(f.left)} to ${esc(f.right)}" oninput="slide('${s.id}','${f.key}',this)">
+    <div class="ends"><span>${esc(f.left)}</span><span>${esc(f.right)}</span></div></div></div>`:
+  `<div class="field"><h3>${esc(f.label)}</h3><div class="opts">${f.options.map(o=>
+    `<button class="opt ${c[f.key]===o.value?'on':''}" aria-pressed="${c[f.key]===o.value}" onclick="pick('${s.id}','${f.key}','${o.value}')">${esc(o.label)}<small>${esc(o.hint||'')}</small></button>`).join('')}</div></div>`;
+ $('#meter').innerHTML=`<div class="track" role="list">${LIFESTAGES.map((x,i)=>
+  `<button class="seg ${i===wiz.i?'cur':''} ${complete(x)?'done':''}" role="listitem" ${reachable(i)?'':'disabled'} ${i===wiz.i?'aria-current="step"':''} onclick="jump(${i})"><b>${i+1}</b>${esc(x.title)}</button>`).join('')}</div>
+  <div style="height:3px;background:var(--line)"><div style="height:3px;width:${done/LIFESTAGES.length*100}%;background:var(--acc);transition:width .2s"></div></div>`;
+ $('#wizard').innerHTML=`
+  <button class="side prev" onclick="go(-1)" ${wiz.i?'':'disabled'}>Previous</button>
+  <div class="stage">
+   <div class="stagebtns"><button class="btn sm" onclick="randomize()">Random</button>${ch?'<button class="btn sm" onclick="wiz=null;render()">Back to character</button>':''}</div>
+   <h2>${esc(s.title)}</h2><p class="lead">${esc(s.description)}</p>
+   ${s.fields.map(field).join('')}
+  </div>
+  <button class="side next" onclick="go(1)" ${ok?'':'disabled'}>${last?'Finish':'Next'}</button>`;
+ $('.seg.cur')?.scrollIntoView({inline:'center',block:'nearest'})}
+
+/* ---------- Character sheet ---------- */
+function renderSheet(){
+ $('#sheet').innerHTML=`
+ <section class="panel col stats">
+  <div class="ph"><h2>Stats</h2><button class="btn sm" onclick="toggleAdd()" title="Add a characteristic" aria-label="Add a characteristic">+</button></div>
+  <div class="row" id="addstat" hidden style="margin-bottom:10px"><input id="sname" placeholder="Characteristic name" maxlength="40" onkeydown="if(event.key==='Enter')addStat()"><button class="btn sm pri" onclick="addStat()">Add</button></div>
+  <div id="stats"></div>
+ </section>
+ <section class="panel col ctr ident">
+  <div class="portrait" role="img" aria-label="Portrait placeholder"><span>Portrait</span></div>
+  <div>
+   <label>Name<div class="row"><input value="${esc(ch.name)}" placeholder="Unnamed" oninput="ch.name=this.value;save()">
+    <button class="btn sm" onclick="generateName()" title="Random name (coming soon)">Random</button></div></label>
+   <label>Age<input type="number" min="0" max="9999" value="${esc(ch.age)}" oninput="ch.age=this.value===''?'':+this.value;save()"></label>
+   <label>Race<input value="${esc(ch.race)}" oninput="ch.race=this.value;save()"></label>
+   <label>Gender<select onchange="ch.gender=this.value;save()">
+    <option value="male" ${ch.gender==='male'?'selected':''}>Male</option><option value="female" ${ch.gender==='female'?'selected':''}>Female</option></select></label>
+   <label>Description<textarea rows="9" placeholder="Write about appearance, manner, history…" oninput="ch.description=this.value;save()">${esc(ch.description)}</textarea></label>
+  </div>
+ </section>
+ <div class="right">
+  <section class="panel selp"><h2 style="margin-bottom:12px">Selectables</h2><div id="sels"></div></section>
+  <section class="panel bagp">
+   <div class="ph"><h2>Belongings</h2><span style="color:var(--mute);font-size:.85rem">Drag to move · tap × to remove</span></div>
+   <div class="bagwrap"><div class="bag" id="bag"></div></div>
+   <div class="row" style="margin-top:12px;flex-wrap:wrap">
+    <input id="bn" placeholder="Belonging name" maxlength="30" style="flex:1;min-width:120px">
+    <input id="bw" type="number" min="1" max="${COLS}" value="1" style="width:60px" aria-label="Width">×
+    <input id="bh" type="number" min="1" max="${ROWS}" value="1" style="width:60px" aria-label="Height">
+    <button class="btn sm pri" onclick="addItem($('#bn').value||'Item',+$('#bw').value,+$('#bh').value)">Add</button></div>
+   <div class="presets">${[['Apple',1,1],['Sword',1,3],['Backpack',2,2],['Cart',3,2],['House',3,4]].map(p=>`<button class="btn sm" onclick="addItem('${p[0]}',${p[1]},${p[2]})">${p[0]} ${p[1]}×${p[2]}</button>`).join('')}</div>
+  </section>
+ </div>`;
+ renderStats();renderSel();renderBag();setupBag();updateTabs()}
+
+function setTab(t){tab=t;updateTabs();scrollTo(0,0)}
+function updateTabs(){$('#sheet').dataset.tab=tab;document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-current',b.dataset.t===tab))}
+function generateName(){/* TODO: random name generator. Placeholder only. */toast('The random name generator isn’t available yet.')}
+
+function statRow(label,tip,val,onin,del){
+ return `<div class="stat tip" tabindex="0" data-tip="${esc(tip)}"><span>${esc(label)}</span>
+  <input type="range" min="-10" max="10" step="1" value="${val}" aria-label="${esc(label)}" oninput="${onin};this.nextElementSibling.textContent=fmt(+this.value)">
+  <output>${fmt(val)}</output>${del?`<button class="x" onclick="${del}" aria-label="Remove ${esc(label)}" title="Remove">×</button>`:'<span></span>'}</div>`}
+function renderStats(){
+ $('#stats').innerHTML=BASE_STATS.map(b=>statRow(b.label,b.tip,ch.stats[b.key],`ch.stats.${b.key}=+this.value;save()`)).join('')+
+  ch.custom.map((c,i)=>statRow(c.name,`Custom characteristic: ${c.name}. Ranges from -10 to +10.`,c.value,`ch.custom[${i}].value=+this.value;save()`,`delStat(${i})`)).join('')}
+function toggleAdd(){const a=$('#addstat');a.hidden=!a.hidden;if(!a.hidden)$('#sname').focus()}
+function addStat(){const v=$('#sname').value.trim();if(!v)return toast('Give the characteristic a name.');
+ ch.custom.push({name:v,value:0});save();$('#sname').value='';renderStats()}
+function delStat(i){ch.custom.splice(i,1);save();renderStats()}
+
+function renderSel(){
+ $('#sels').innerHTML=SELECTABLES.map(s=>`<label class="selrow">${esc(s.label)}<select onchange="setSel('${s.key}',this.value)">${s.options.map(o=>
+  `<option value="${o.v}" ${ch.selectables[s.key]===o.v?'selected':''}>${esc(o.l)}</option>`).join('')}</select></label>`).join('')}
+function setSel(k,v){ch.selectables[k]=v;save()}
+
+/* ---------- Belongings grid ---------- */
+const overlap=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;
+const fits=(it,all)=>it.w>=1&&it.h>=1&&it.x>=0&&it.y>=0&&it.x+it.w<=COLS&&it.y+it.h<=ROWS&&all.every(o=>o.id===it.id||!overlap(it,o));
+function findSpot(w,h){for(let y=0;y<=ROWS-h;y++)for(let x=0;x<=COLS-w;x++)if(fits({id:'_',x,y,w,h},ch.belongings))return {x,y};return null}
+function addItem(name,w,h){
+ w=Math.round(w);h=Math.round(h);
+ if(!(w>=1&&h>=1&&w<=COLS&&h<=ROWS))return toast(`Size must fit within ${COLS}×${ROWS}.`);
+ const p=findSpot(w,h);if(!p)return toast('No free space for that. Remove something first.');
+ ch.belongings.push({id:uid(),name:name.trim().slice(0,30)||'Item',w,h,...p});save();renderBag();
+ if($('#bn'))$('#bn').value=''}
+function delItem(id){ch.belongings=ch.belongings.filter(i=>i.id!==id);save();renderBag()}
+function renderBag(){
+ let h='';
+ for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)h+=`<div class="slot" style="grid-column:${x+1};grid-row:${y+1}"></div>`;
+ ch.belongings.forEach(i=>{const hue=[...i.name].reduce((a,c)=>a*31+c.charCodeAt(0)&255,7)*1.4;
+  h+=`<div class="item" data-id="${i.id}" title="${esc(i.name)} (${i.w}×${i.h})" style="grid-column:${i.x+1}/span ${i.w};grid-row:${i.y+1}/span ${i.h};background:hsl(${hue} 30% 26%);border-color:hsl(${hue} 40% 50%)">${esc(i.name)}<button onclick="delItem('${i.id}')" aria-label="Remove ${esc(i.name)}">×</button></div>`});
+ $('#bag').innerHTML=h}
+function setupBag(){
+ const bag=$('#bag'),cell=()=>bag.getBoundingClientRect().width/COLS;
+ bag.onpointerdown=e=>{
+  const el=e.target.closest('.item');
+  if(!el||e.target.closest('button')||(e.pointerType==='mouse'&&e.button))return;
+  const r=el.getBoundingClientRect();
+  drag={id:el.dataset.id,el,sx:e.clientX,sy:e.clientY,ox:Math.floor((e.clientX-r.left)/cell()),oy:Math.floor((e.clientY-r.top)/cell()),moved:false,n:null};
+  el.setPointerCapture(e.pointerId)};
+ bag.onpointermove=e=>{
+  if(!drag)return;
+  const dx=e.clientX-drag.sx,dy=e.clientY-drag.sy;
+  if(!drag.moved&&Math.hypot(dx,dy)<5)return;
+  drag.moved=true;
+  const r=bag.getBoundingClientRect(),c=cell(),it=ch.belongings.find(i=>i.id===drag.id);
+  drag.n={...it,x:Math.floor((e.clientX-r.left)/c)-drag.ox,y:Math.floor((e.clientY-r.top)/c)-drag.oy};
+  drag.el.classList.add('drag');drag.el.classList.toggle('bad',!fits(drag.n,ch.belongings));
+  drag.el.style.transform=`translate(${dx}px,${dy}px)`};
+ const end=e=>{
+  if(!drag)return;const d=drag;drag=null;if(!d.moved)return;
+  const it=ch.belongings.find(i=>i.id===d.id);
+  if(e.type==='pointerup'){if(d.n&&fits(d.n,ch.belongings)){Object.assign(it,d.n);save()}else toast('That doesn’t fit there.')}
+  renderBag()};
+ bag.onpointerup=end;bag.onpointercancel=end}
+
+/* ---------- Export / Import / render ---------- */
+function exportChar(){
+ if(!ch)return toast('There is no character to export yet.');
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(ch,null,2)],{type:'application/json'}));
+ a.download=(ch.name||'character').replace(/[^\w-]+/g,'_')+'.json';a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+async function importChar(inp){
+ const f=inp.files[0];inp.value='';if(!f)return;
+ try{ch=normalise(JSON.parse(await f.text()));wiz=null;save();render();toast('Character loaded.')}
+ catch(e){toast('That file isn’t a valid character JSON.')}}
+
+function render(){
+ const w=!!wiz;
+ $('#wizard').hidden=!w;$('#meter').hidden=!w;$('#sheet').hidden=w;$('#tabs').hidden=w;
+ $('#b-change').disabled=!ch;$('#b-export').disabled=!ch;
+ if(w)renderWizard();else renderSheet()}
+
+try{const raw=localStorage.getItem(KEY);if(raw)ch=normalise(JSON.parse(raw))}catch(e){ch=null}
+if(!ch)wiz={i:0,choices:{},isNew:true};
+render();
+</script>
+</body>
+</html>
