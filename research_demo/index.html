@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shipyard research</title>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#111a25;--panel:#182331;--card:#202e40;--line:#34495f;--ink:#e6eef6;--mute:#93a7bc;--hi:#ffb454;
+--red:#ff6b6b;--green:#5fd68a;--blue:#69a7ff;--cyan:#4fdde6;--yellow:#f4d35e;--purple:#bd93f9}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:grid;gap:2px;background:#0a1018;color:var(--ink);font:14px/1.45 "IBM Plex Sans",sans-serif;grid-template:minmax(0,1fr) clamp(300px,42vh,400px)/minmax(0,1fr) 290px}
+section,aside{background:var(--bg);overflow:auto;padding:16px}
+aside{grid-area:1/2/3/3;background:var(--panel)}
+#disc{grid-area:2/1;background:var(--panel)}
+#avail{background:var(--bg) linear-gradient(#ffffff07 1px,transparent 1px) 0 0/24px 24px;background-image:linear-gradient(#ffffff07 1px,transparent 1px),linear-gradient(90deg,#ffffff07 1px,transparent 1px);background-attachment:local}
+h1,h2,h3{font-family:"Chakra Petch",sans-serif;margin:0 0 10px;font-size:17px}
+header{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+header h1{margin:0 auto 0 0;font-size:22px}
+button,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:4px;padding:6px 11px;cursor:pointer}
+button:hover{border-color:var(--mute)}
+#go{background:var(--hi);border-color:var(--hi);color:#1a1205;font:700 16px "Chakra Petch",sans-serif;padding:8px 26px;box-shadow:0 3px 0 #9c6420}
+#go:active{transform:translateY(2px);box-shadow:0 1px 0 #9c6420}
+#go:disabled{opacity:.4}
+:focus-visible{outline:2px solid var(--hi);outline-offset:2px}
+#view{min-height:calc(100% - 60px)}
+#view.over{outline:2px dashed var(--hi);outline-offset:6px}
+.empty{color:var(--mute);border:2px dashed var(--line);border-radius:8px;padding:56px 20px;text-align:center}
+.mute{color:var(--mute)}.row{margin:8px 0}
+.red{--c:var(--red)}.green{--c:var(--green)}.blue{--c:var(--blue)}.cyan{--c:var(--cyan)}.yellow{--c:var(--yellow)}.purple{--c:var(--purple)}
+.red,.green,.blue,.cyan,.yellow,.purple{color:var(--c)}
+/* resource identity: colour + shape */
+.s{flex:none;width:9px;height:9px;background:currentColor}
+.red .s{clip-path:polygon(50% 0,100% 100%,0 100%)}.blue .s{border-radius:50%}
+.cyan .s{clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+.yellow .s{clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}
+.purple .s{clip-path:polygon(35% 0,65% 0,65% 35%,100% 35%,100% 65%,65% 65%,65% 100%,35% 100%,35% 65%,0 65%,0 35%,35% 35%)}
+/* cost = hollow and dashed, yield = solid */
+.chip{display:inline-flex;align-items:center;gap:4px;padding:1px 5px;border-radius:3px;border:1px dashed var(--c);font-weight:600;font-size:12px}
+.chip.out{background:var(--c);border-style:solid;color:#0d141d}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(156px,1fr));gap:10px}
+.tile{display:flex;flex-direction:column;gap:6px;padding:8px;text-align:left;font-size:11px;line-height:1.3;overflow:hidden}
+.tile:hover{background:#27384d}
+.tile.new{border-color:var(--hi);box-shadow:0 0 0 1px var(--hi),0 0 14px #ffb45455}
+.top{display:flex;align-items:center;gap:7px}
+.top i{font-style:normal;font-size:24px;line-height:1}
+.name{display:block;font-weight:600;font-size:12px}
+.flowrow{display:flex;flex-wrap:wrap;gap:3px;align-items:center}
+.flowrow small{width:100%;color:var(--mute);font-size:10px}
+.makes{margin:auto -8px -8px;padding:4px 8px 8px;background:#3a5069;border-top:2px solid #b9cbe0}
+.makes small{color:var(--ink)}
+.stat{display:grid;grid-template-columns:52px 1fr 28px;gap:6px;align-items:center;max-width:320px;color:var(--mute)}
+.stat b{color:var(--ink);text-align:right}
+.meter{height:6px;background:linear-gradient(90deg,#fff var(--v),#3a4d63 0);-webkit-mask:repeating-linear-gradient(90deg,#000 0 6px,transparent 6px 8px);mask:repeating-linear-gradient(90deg,#000 0 6px,transparent 6px 8px)}
+.tile .stat{grid-template-columns:44px 1fr 22px;font-size:10px}
+.group{margin-top:8px;max-width:480px;padding:8px 10px;border-radius:6px}
+.group.in{border:1px dashed #6b829c;background:#111a25}
+.group.out{background:#2b3d53;border-left:5px solid #dce8f5}
+.gl{font-size:12px;font-weight:600;margin-bottom:3px}
+.gb{display:flex;gap:8px;align-items:center;margin-top:5px}
+.gb[data-src]{cursor:help}
+.track{flex:1;height:10px}.track i{display:block;height:100%}
+.in .track{background:#2b3a4d}
+.in .track i{background:var(--c)}
+.out .track{height:12px;background:#111a25}.out .track i{background:var(--c);box-shadow:0 0 8px var(--c)}
+.val{min-width:88px;font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-top:3px solid var(--hi);border-radius:6px;padding:12px 14px;max-width:640px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.tabs .on{border-color:var(--hi);color:var(--hi)}
+.del,.tabs .del{color:var(--red);border-color:#8d474f}.tabs .del{margin-left:auto}
+.totals{margin:16px 0;display:flex;flex-wrap:wrap;gap:0 10px}.totals h3{width:100%;margin:0}.totals .group{flex:1 1 260px}
+.branch{margin-left:18px;padding:2px 0 0 24px}
+.leg{position:relative;padding-top:12px}
+.leg::before{content:"";position:absolute;left:-24px;top:0;width:24px;height:34px;border-left:2px solid #6b829c;border-bottom:2px solid #6b829c}
+.leg:not(:last-child)::after{content:"";position:absolute;left:-24px;top:0;bottom:0;border-left:2px solid #6b829c}
+.leg>.group{margin:0}
+summary{cursor:pointer;display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 12px;max-width:480px}
+summary::after{content:"+";margin-left:auto;font-size:18px;color:var(--mute)}
+details[open]>summary::after{content:"−"}
+summary .ico{font-size:22px}summary small{display:block}
+.qty{font:700 17px "Chakra Petch",sans-serif;color:var(--hi)}
+.chain{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
+.part{margin:5px 0}
+#pop{position:fixed;z-index:5;width:320px;max-height:70vh;overflow:auto;background:var(--panel);border:1px solid var(--mute);border-radius:8px;padding:14px;display:none;box-shadow:0 12px 32px #000a}
+#pop.pinned{border-color:var(--hi)}#pop:not(.pinned){pointer-events:none}
+#pop>button{margin:12px 6px 0 0}
+#log div{background:var(--bg);border-left:3px solid var(--line);border-radius:0 4px 4px 0;padding:8px 10px;margin-bottom:6px;cursor:pointer}
+#log div:first-child{border-color:var(--hi)}#log div:hover{background:var(--card)}
+#src{position:fixed;z-index:6;max-width:270px;max-height:60vh;overflow:hidden;background:#0a1018;border:1px solid var(--ink);border-radius:6px;padding:8px 12px;display:none;pointer-events:none}
+@media(max-width:720px){body{display:block;height:auto}section,aside{max-height:75vh}#view{min-height:200px}.branch{margin-left:4px;padding-left:16px}.leg::before,.leg::after{left:-16px!important}.leg::before{width:16px}}
+.item{display:block;width:100%;padding:3px 6px;border-radius:3px;background:#4a3a22;border:1px solid var(--hi);color:var(--ink);font-weight:600;font-size:12px}
+.item.gone{border-color:var(--red);color:var(--red)}
+.exact{margin-top:8px;max-width:480px;padding:8px 10px;border-radius:6px;border:1px solid var(--hi);background:#2e2a24}
+.exact .item{margin-top:4px}
+.plus{margin-top:8px;color:var(--mute);font-size:12px}
+summary{border-color:var(--hi);background:#2e2a24}
+#grid{align-items:start}
+.dh{position:sticky;top:-16px;z-index:2;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:-16px 0 4px;padding:12px 0 8px;background:var(--panel)}
+.dh h2{margin:0}.dh .tabs{margin:0}
+</style>
+</head>
+<body>
+<section id="avail">
+  <header>
+    <h1>Availables</h1>
+    <label>Research at <select id="fac"></select></label>
+    <button id="go">Research</button>
+    <button id="reset">Reset</button>
+  </header>
+  <div id="view"></div>
+</section>
+<section id="disc"><div class="dh"><h2>Discoveries</h2><div class="tabs" id="kinds"></div></div><div class="grid" id="grid"></div></section>
+<aside><h2>Research log</h2><div id="log"></div></aside>
+<div id="pop" role="dialog"></div>
+<div id="src" role="tooltip"></div>
+<script>
+const RAW=['red','green','blue'],ALL=[...RAW,'cyan','yellow','purple'];
+const TYPES={compound:{Alloy:'🔩',Lattice:'🕸️',Gel:'🧪',Weave:'🧵',Crystal:'💎',Polymer:'🧬',Plate:'🧱',Refinate:'⚗️'},
+facility:{Lab:'🔬',Institute:'🏛️',Foundry:'🏭',Observatory:'🔭'},
+assembly:{Drive:'🌀',Core:'⚛️',Frame:'🏗️',Relay:'📡',Reactor:'🔋',Gearbox:'⚙️'},
+hull:{Corvette:'🚤',Frigate:'⛵',Cruiser:'🚀',Barge:'🚢',Station:'🛰️'},
+weapon:{Railgun:'🧲',Lance:'🗡️',Mortar:'💣',Beam:'🔦',Missile:'🎯',Arc:'⚡'}};
+const icon=i=>TYPES[i.kind][i.type];
+const $=id=>document.getElementById(id);
+const rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+const pick=a=>a[rnd(0,a.length-1)];
+let items,log,shown,pinned,fresh;
+const get=id=>items.find(i=>i.id===id);
+const req=(res,amt,min=1)=>({res,amt,min});
+const rec=(reqs,parts=[])=>({reqs,parts});
+
+function add(kind,tier,recipe,extra={},code){
+  const n=items.length;
+  const id=code||'0x'+(0x1000+n*977+rnd(0,900)).toString(16);
+  const type=extra.type||pick(Object.keys(TYPES[kind]).filter(t=>t!=='Refinate'));
+  const it={n,id,kind,tier,type,name:type+' '+id.slice(2,6),chains:[recipe],...extra};
+  if(kind==='hull'||kind==='weapon'){it.quality??=rnd(20,60)+tier*90;it.stability??=rnd(20,60)+tier*90}
+  items.push(it);return it;
+}
+
+function seed(){
+  items=[];log=[];shown=null;fresh=null;unpin();
+  const a=add('compound',1,rec([req('red',30),req('green',20)]),{yields:{yellow:8,red:10}});
+  add('compound',1,rec([req('green',40),req('blue',10)]),{yields:{purple:6,green:15}});
+  const c=add('compound',2,rec([req('red',50),req('blue',20)]),{yields:{cyan:10,blue:10}},'0xff12c4');
+  add('compound',2,rec([req('red',60),req('green',30)],[{id:a.id,q:1}]),{yields:{red:14,purple:8}});
+  add('compound',2,rec([req('blue',30)]),{type:'Refinate',conv:'blue',yields:{blue:23}});
+  add('facility',1,rec([req('red',80),req('green',80)]),{type:'Lab',name:'Field Lab'});
+  add('assembly',2,rec([req('blue',60)],[{id:a.id,q:2}]));
+  add('weapon',1,rec([req('red',90),req('yellow',8)]));
+  add('hull',3,rec([req('blue',244),req('green',200),req('red',200),req('blue',100,2),req('red',100,2),req('cyan',10),req('yellow',20)],[{id:c.id,q:1}]),{type:'Cruiser',name:'Class-3 Cruiser'});
+  render();
+}
+
+const live=()=>items.filter(i=>!i.gone);
+const suppliers=(color,min)=>live().filter(i=>i.kind==='compound'&&i.tier>=min&&i.yields[color]&&!(i.conv&&i.tier>min));
+
+/* Builds a recipe that only uses things already discovered before item number `before` */
+function makeRecipe(kind,tier,before){
+  const known=live().filter(i=>i.n<before);
+  const parts=[],reqs=[];
+  const usePart=(k,q)=>{
+    const pool=known.filter(i=>i.kind===k&&i.tier<=Math.max(1,tier-1));
+    if(!pool.length)return;
+    const top=Math.max(...pool.map(i=>i.tier));
+    parts.push({id:pick(pool.filter(i=>i.tier===top)).id,q});
+  };
+  if(tier>1&&(kind!=='compound'||Math.random()<.7))usePart('compound',rnd(1,3));
+  if(tier>2&&kind!=='compound')usePart('assembly',1);
+  const scale=kind==='compound'?1:kind==='hull'||kind==='facility'?4:2;
+  [...RAW].sort(()=>Math.random()-.5).slice(0,rnd(2,3)).forEach(c=>reqs.push(req(c,rnd(2,6)*10*tier*scale)));
+  if(kind!=='compound'){
+    const min=Math.max(1,tier-1);
+    ALL.filter(c=>known.some(i=>i.kind==='compound'&&i.tier>=min&&i.yields[c]))
+      .sort(()=>Math.random()-.5).slice(0,Math.min(tier,3))
+      .forEach(c=>reqs.push(req(c,rnd(1,3)*5*tier*(RAW.includes(c)?4:1),min)));
+  }
+  return rec(reqs,parts);
+}
+
+/* Converters raise one resource by one tech level; a better lab loses less */
+const efficiency=L=>Math.min(.95,.55+.08*L+Math.random()*.1);
+function converter(L){
+  const top=Math.min(L+1,1+Math.max(0,...live().filter(i=>i.kind==='compound').map(i=>i.tier)));
+  const options=[];
+  for(let t=2;t<=top;t++)ALL.forEach(c=>{
+    const fed=(t===2&&RAW.includes(c))||suppliers(c,t-1).length;
+    if(fed&&!live().some(i=>i.conv===c&&i.tier===t))options.push([c,t]);
+  });
+  if(!options.length)return;
+  const [c,t]=pick(options),amt=rnd(3,8)*10;
+  return add('compound',t,rec([req(c,amt,t-1)]),{type:'Refinate',conv:c,yields:{[c]:Math.round(amt*efficiency(L))}});
+}
+
+function research(){
+  const lab=get($('fac').value);
+  if(!lab)return;
+  const L=lab.tier;
+  /* Weights out of 204: new chain 60, converter 36, compound 60, assembly 15, facility 13, hull or weapon 20 */
+  const roll=Math.random()*204;
+  let it,msg;
+  if(roll<60){
+    it=pick(live().filter(i=>i.tier<=L+1&&i.chains.length<4));
+    if(it){
+      const r=it.conv?rec([req(it.conv,Math.round(it.yields[it.conv]/efficiency(L)),it.tier-1)]):makeRecipe(it.kind,it.tier,it.n);
+      if(!it.chains.some(x=>JSON.stringify(x)===JSON.stringify(r))){it.chains.push(r);msg='New production chain'}
+    }
+  }
+  if(!msg&&roll>=60&&roll<96){it=converter(L);if(it)msg='Discovered converter'}
+  if(!msg){
+    const kind=roll<156?'compound':roll<171?'assembly':roll<184?'facility':pick(['hull','weapon']);
+    const maxC=Math.max(0,...live().filter(i=>i.kind==='compound').map(i=>i.tier));
+    let tier=kind==='facility'||kind==='assembly'?L+1:rnd(Math.max(1,L-1),L+1);
+    tier=Math.min(tier,maxC+1); // higher tiers need higher components first
+    const recipe=makeRecipe(kind,tier,items.length);
+    let extra={};
+    if(kind==='compound'){
+      extra.yields={};
+      const d=Math.random(),count=tier<=2?(d<.75?1:d<.95?2:3):rnd(1,2);
+      [...ALL].sort(()=>Math.random()-.5).slice(0,count).forEach(c=>extra.yields[c]=rnd(6,14)*tier);
+    }
+    it=add(kind,tier,recipe,extra);msg='Discovered '+kind;
+  }
+  fresh=it.id;
+  log.unshift({id:it.id,text:`<b>${msg}</b><br>${it.name}, tech ${it.tier}<br><span class="mute">at ${lab.name}</span>`});
+  render();
+}
+
+const meter=(l,v)=>`<div class="stat"><span>${l}</span><span class="meter" style="--v:${v/6}%"></span><b>${v}</b></div>`;
+const stats=i=>i.quality?`<div class="row">${meter('Quality',i.quality)}${meter('Stability',i.stability)}</div>`:'';
+/* One segmented bar per tech level: length = total, segments = resource mix */
+const sum=o=>Object.values(o).reduce((a,b)=>a+b,0);
+function totals(i,k=0,mult=1,acc={}){
+  const r=i.chains[k];
+  r?.reqs.forEach(q=>{const g=acc[q.min]??={};g[q.res]=(g[q.res]||0)+q.amt*mult});
+  r?.parts.forEach(p=>{const c=get(p.id);if(!c.gone)totals(c,0,mult*p.q,acc)});
+  return acc;
+}
+const scale=()=>Math.max(1,...live().map(i=>sum(Object.values(totals(i)).map(sum))));
+/* Costs (min set) are hollow and list their sources on hover; yields are solid */
+function bars(label,o,min){
+  return `<div class="group ${min?'in':'out'}"><div class="gl">${label}</div>`+ALL.filter(c=>o[c]).map(c=>`<div class="gb ${c}" ${min?`tabindex="0" data-src="${c},${min},${o[c]}"`:''}><i class="s"></i><span class="track"><i style="width:${Math.min(100,Math.sqrt(o[c]/scale())*100)}%"></i></span><span class="val">${min?'':'+'}${o[c]} ${c}</span></div>`).join('')+'</div>';
+}
+/* Splits resource needs by what can supply them: raw only counts towards tech 1 red, green and blue */
+const split=groups=>Object.entries(groups).flatMap(([t,o])=>{
+  const raw={},comp={};
+  for(const c in o)(+t===1&&RAW.includes(c)?raw:comp)[c]=o[c];
+  return [{o:raw,min:+t,raw:true},{o:comp,min:+t}].filter(g=>Object.keys(g.o).length);
+});
+const panel=g=>bars(g.raw?'Raw materials or any tech 1+ compound':`Any tech ${g.min}+ compound (raw won’t work)`,g.o,g.min);
+const deposits=groups=>split(groups).map(panel).join('');
+const item=p=>{const c=get(p.id);return `<span class="item ${c.gone?'gone':''}">${p.q}× ${icon(c)} ${c.name}${c.gone?' (deleted)':''}</span>`};
+const yields=i=>i.yields?bars('Makes, at tech '+i.tier,i.yields):'';
+const inputs=r=>(r.parts.length?`<div class="exact"><div class="gl">Exact items, no substitutes</div>${r.parts.map(item).join('')}</div><div class="plus">Plus these resources:</div>`:'')+deposits(totals({chains:[{reqs:r.reqs,parts:[]}]}));
+const info=(i,del)=>`<h3>${icon(i)} ${i.name}</h3><div class="mute">${i.kind}, tech ${i.tier}, id ${i.id}</div>${stats(i)}${i.conv?`<div class="row">Raises ${i.conv} from tech ${i.tier-1} to tech ${i.tier}</div>`:''}${yields(i)}${i.kind==='facility'?`<div class="row">Researches up to tech ${i.tier+1}</div>`:''}`+i.chains.map((r,k)=>`<div class="chain"><b>Chain ${k+1}</b> ${del?`<button class="del" data-delchain="${k}">Delete chain</button>`:''}${inputs(r)}</div>`).join('')+(i.chains.length?'':'<p class="mute">No production chain.</p>');
+
+function tree(i,k,depth){
+  const r=i.chains[k];
+  if(!r)return '<div class="branch"><div class="leg mute">No production chain known.</div></div>';
+  const groups=totals({chains:[{reqs:r.reqs,parts:[]}]});
+  const reqs=split(groups).map(g=>`<div class="leg">${panel(g)}</div>`).join('');
+  const parts=r.parts.map(p=>{
+    const c=get(p.id);
+    if(c.gone)return `<div class="leg red">${p.q} × ${c.name} is required but was deleted</div>`;
+    return `<div class="leg"><details ${depth<2?'open':''}><summary><span class="qty">${p.q}×</span><span class="ico">${icon(c)}</span><span><b>${c.name}</b><small class="mute">Exact item, no substitutes. Tech ${c.tier}${c.chains.length>1?', showing chain 1 of '+c.chains.length:''}</small></span></summary>${tree(c,0,depth+1)}</details></div>`;
+  }).join('');
+  return `<div class="branch">${parts}${reqs}</div>`;
+}
+
+function show(id,k=0){
+  shown={id,k};
+  const i=get(id);
+  if(!i||i.gone){shown=null;render();return}
+  $('view').innerHTML=`<div class="card"><h2>${icon(i)} ${i.name}, tech ${i.tier}</h2>${stats(i)}${yields(i)}<div class="tabs">${i.chains.map((_,n)=>`<button data-chain="${n}" class="${n===k?'on':''}">Chain ${n+1}</button>`).join('')} ${i.chains.length?`<button class="del" data-delchain="${k}">Delete chain ${k+1}</button>`:''}</div></div>${tree(i,k,0)}${i.chains[k]?.parts.length?'<div class="totals"><h3>Total resources, including those for exact items</h3>'+deposits(totals(i,k))+'</div>':''}`;
+}
+
+const cost=i=>(i.chains[0]?.reqs||[]).reduce((o,q)=>(o[q.res]=(o[q.res]||0)+q.amt,o),{});
+
+function delChain(id,k){
+  get(id).chains.splice(k,1);
+  if(shown?.id===id)shown.k=Math.max(0,Math.min(shown.k,get(id).chains.length-1));
+  render();
+}
+
+/* Discoveries tabs: display only */
+const TABS={compound:'Compounds',complex:'Complex objects'};
+const tabOf=i=>i.kind==='compound'?'compound':'complex';
+let tab='compound';
+function render(){
+  const sel=$('fac').value;
+  const labs=live().filter(i=>i.kind==='facility').sort((a,b)=>b.tier-a.tier);
+  $('fac').innerHTML=labs.map(f=>`<option value="${f.id}">${f.name} (tech ${f.tier})</option>`).join('');
+  if(labs.some(f=>f.id===sel))$('fac').value=sel;
+  const all=live();
+  const row=(label,o,out)=>`<span class="flowrow ${out?'makes':''}"><small>${label}</small>${Object.entries(o).map(([c,v])=>`<span class="chip ${out?'out':''} ${c}"><i class="s"></i>${out?'+':''}${v}</span>`).join('')}</span>`;
+  const needs=i=>{
+    const r=i.chains[0];
+    if(!r)return '<span class="mute">No production chain</span>';
+    return (r.parts.length?`<span class="flowrow"><small>Exact items</small>${r.parts.map(item).join('')}</span>`:'')+split(totals({chains:[{reqs:r.reqs,parts:[]}]})).map(g=>row(g.raw?'Raw or compound':`Compound T${g.min}+ only`,g.o)).join('');
+  };
+  $('grid').innerHTML=all.reverse().filter(i=>tabOf(i)===tab).map(i=>`<button class="tile ${i.id===fresh?'new':''}" draggable="true" data-id="${i.id}" aria-label="${i.name}, tech ${i.tier}, ${i.chains.length} chains"><span class="top"><i>${icon(i)}</i><span><span class="name">${i.name}</span><span class="mute">T${i.tier}, ${i.chains.length} chain${i.chains.length===1?'':'s'}</span></span></span>${needs(i)}${i.quality?`<span>${meter('Quality',i.quality)}${meter('Stability',i.stability)}</span>`:''}${i.yields?row('Makes',i.yields,true):''}</button>`).join('');
+  $('kinds').innerHTML=Object.entries(TABS).map(([k,l])=>`<button data-tab="${k}" class="${k===tab?'on':''}" aria-pressed="${k===tab}">${l} (${all.filter(i=>tabOf(i)===k).length})</button>`).join('');
+  if(!$('grid').innerHTML)$('grid').innerHTML='<p class="mute">Nothing in this category yet.</p>';
+  $('go').disabled=!labs.length;
+  $('log').innerHTML=log.map(l=>`<div data-id="${l.id}">${l.text}</div>`).join('')||'<p class="mute">Nothing yet. Press Research to make your first discovery.</p>';
+  if(shown)show(shown.id,shown.k);
+  else $('view').innerHTML='<p class="empty">Drag an item here from Discoveries to see how to produce it.</p>';
+}
+
+/* Popup: follows hover, freezes on click */
+function open(tile){
+  const p=$('pop');
+  p.innerHTML=info(get(tile.dataset.id),!!pinned)+(pinned?'<button data-act="chain">Show production chain</button> <button data-act="close">Close</button> <button class="del" data-act="delete">Delete item</button>':'<div class="mute">Click to pin</div>');
+  p.className=pinned?'pinned':'';
+  p.style.display='block';
+  const t=tile.getBoundingClientRect();
+  p.style.left=Math.max(8,Math.min(t.left,innerWidth-p.offsetWidth-10))+'px';
+  const above=t.top-p.offsetHeight-6;
+  p.style.top=Math.max(8,above>8?above:Math.min(t.bottom+6,innerHeight-p.offsetHeight-8))+'px';
+}
+function hideSrc(){$('src').style.display='none'}
+function showSrc(e){
+  const el=e.target.closest('[data-src]');
+  if(!el)return;
+  const [c,min,amt]=el.dataset.src.split(',');
+  const list=suppliers(c,+min).map(x=>`<div>${x.name} (tech ${x.tier}) × ${Math.ceil(amt/x.yields[c])}</div>`);
+  if(+min===1&&RAW.includes(c))list.unshift(`<div>Raw ${c} × ${amt}</div>`);
+  const p=$('src');
+  p.innerHTML=`<b class="${c}">${amt} ${c}</b><div class="mute">Any one of:</div>${list.join('')||'<div>No source discovered yet</div>'}`;
+  p.style.display='block';
+  const t=el.getBoundingClientRect();
+  p.style.left=Math.max(8,Math.min(t.left,innerWidth-p.offsetWidth-8))+'px';
+  p.style.top=Math.max(8,t.bottom+p.offsetHeight+6<innerHeight?t.bottom+4:t.top-p.offsetHeight-4)+'px';
+}
+document.addEventListener('mouseover',showSrc);
+document.addEventListener('focusin',showSrc);
+for(const ev of ['mouseout','focusout'])document.addEventListener(ev,e=>{if(e.target.closest('[data-src]'))hideSrc()});
+document.addEventListener('scroll',hideSrc,true);
+function unpin(){hideSrc();pinned=null;$('pop').style.display='none'}
+const tileOf=e=>e.target.closest('.tile');
+$('grid').onmouseover=e=>{const t=tileOf(e);if(t&&!pinned)open(t)};
+$('grid').onmouseout=e=>{if(!pinned&&tileOf(e))$('pop').style.display='none'};
+$('grid').onclick=e=>{const t=tileOf(e);if(t){pinned=t.dataset.id;open(t)}};
+$('grid').ondragstart=e=>{unpin();e.dataTransfer.setData('text/plain',tileOf(e).dataset.id)};
+$('pop').onclick=e=>{
+  e.stopPropagation();
+  const {act,delchain}=e.target.dataset,id=pinned;
+  if(delchain!==undefined){
+    delChain(id,+delchain);
+    open(document.querySelector(`.tile[data-id="${id}"]`));
+    return;
+  }
+  if(act)unpin();
+  if(act==='chain')show(id);
+  if(act==='delete'){get(id).gone=true;if(shown?.id===id)shown=null;render()}
+};
+document.addEventListener('click',e=>{if(pinned&&!e.target.closest('.tile,#pop'))unpin()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')unpin()});
+const zone=$('avail'),view=$('view');
+zone.ondragover=e=>{e.preventDefault();view.classList.add('over')};
+zone.ondragleave=e=>{if(!zone.contains(e.relatedTarget))view.classList.remove('over')};
+zone.ondrop=e=>{e.preventDefault();view.classList.remove('over');const id=e.dataTransfer.getData('text/plain');if(get(id))show(id)};
+view.onclick=e=>{if(e.target.dataset.delchain!==undefined)delChain(shown.id,+e.target.dataset.delchain);else if(e.target.dataset.chain)show(shown.id,+e.target.dataset.chain)};
+$('log').onclick=e=>{const d=e.target.closest('[data-id]');if(d)show(d.dataset.id)};
+$('go').onclick=()=>{research();if(fresh){tab=tabOf(get(fresh));render()}};
+$('kinds').onclick=e=>{const k=e.target.dataset.tab;if(k){unpin();tab=k;render();$('disc').scrollTop=0}};
+$('reset').onclick=seed;
+seed();
+</script>
+</body>
+</html>
