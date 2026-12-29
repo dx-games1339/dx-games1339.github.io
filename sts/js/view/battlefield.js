@@ -4,6 +4,7 @@
    is used only when the examples scripts are loaded. Coordinates are map units (see js/data/maps.js); map (x, y) becomes three (x, 0, -y).
 
    const bf = STS.view.createBattlefield(containerEl, { onViewChange(stats), onSelect(ship|null), onContext({ id, ground, x, y }), onClick({ x, y }, touch) (return true to keep the selection), onContextLost(), onFrame(), getPair() });
+   bf.warmUp()                             compiles the shaders of every effect (warmUp.js); the battle screen calls it while loading, and it repeats by itself after a lost context
    bf.removeRocks(x, y, radius) / restoreRocks()   rocks destroyed by a Reactor Bloom (also: updateShip(id, { removed }) hides a removed craft)
    bf.setMap(map)                          draws a map and fits the view (whole map from above, or angled when options.tilt is on)
    bf.setShips([{ id, hull, team, x, y, heading, speed?, maxSpeed?, label?, state?, engines?, shield? }])   adds, updates and removes ships by id; shield = { up, frac } (sphere shown, integrity share) or null for a craft without one
@@ -77,6 +78,8 @@ void main() {
 
     // ---------------------------------------------------------------- renderer, scene, camera
     const renderer = new T.WebGLRenderer({ antialias: (root.devicePixelRatio || 1) < 2, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
+    // Asking for a shader's compile status makes the browser wait for the compiler. Normal play does not ask; add ?shadercheck to the address to see shader errors.
+    renderer.debug.checkShaderErrors = /[?&]shadercheck\b/.test((root.location && root.location.search) || '');
     renderer.setClearColor(0x000000, 1);
     renderer.setPixelRatio(Math.min(root.devicePixelRatio || 1, C.pixelRatioMax));
     const canvas = renderer.domElement;
@@ -490,7 +493,7 @@ void main() {
     function holdKey(code, down) { if (down) { keys.add(code); userView(); } else keys.delete(code); }
     canvas.addEventListener('blur', () => keys.clear());
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (!alive) return; contextLost = true; if (opts.onContextLost) opts.onContextLost(); });
-    canvas.addEventListener('webglcontextrestored', () => { if (!alive) return; contextLost = false; lastNow = 0; lastDrawn = 0; changed(); gov.reset(); applyQuality(); if (opts.onContextRestored) opts.onContextRestored(); });
+    canvas.addEventListener('webglcontextrestored', () => { if (!alive) return; contextLost = false; lastNow = 0; lastDrawn = 0; changed(); gov.reset(); applyQuality(); if (warmed) warmUp(); if (opts.onContextRestored) opts.onContextRestored(); });
 
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
     if (ro) ro.observe(container); else root.addEventListener('resize', resize);
@@ -524,7 +527,13 @@ void main() {
 
     let maxFps = opts.maxFps === undefined ? STS.settings.get('maxFps') : opts.maxFps;   // frame rate cap (Settings); 0 = no cap
     const gate = STS.createFrameGate();
-    let contextLost = false, failures = 0, lastDrawn = 0;
+    let contextLost = false, failures = 0, lastDrawn = 0, warmed = false;
+    /** Compile the battle's shaders now (warmUp.js). Call after the map and the craft are set. A failure only means they are compiled when first needed. */
+    function warmUp() {
+      warmed = true;
+      try { STS.view.warmUpShaders({ T, renderer, scene, camera, composer, bloomPass, lensPass }); }
+      catch (e) { if (root.console) console.warn('Shader warm-up failed:', e); }
+    }
     /** One animation frame. A frame that throws is reported and skipped; five in a row stop the loop (the error would only repeat) and call onFatal. */
     function frame(nowMs) {
       if (!alive) return;
@@ -587,7 +596,7 @@ void main() {
     raf = requestAnimationFrame(frame);
 
     return {
-      holdKey, canvas, three: { scene, camera, renderer, composer, bloomPass },
+      warmUp, holdKey, canvas, three: { scene, camera, renderer, composer, bloomPass },
       /** The rocks still drawn: [{ x, y, size }] in map units (tests and tools). */
       rocks: () => ast.rocks(),
       setMap, setShips, updateShip, removeRocks, restoreRocks, setOptions, fit, select, stats, dispose, setActiveZone, setPlacement, groundAt, screenOf, hullBottom, tacticalTip, teamColor, pick, invalidate,

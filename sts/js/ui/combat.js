@@ -752,6 +752,7 @@
       if (b.camera) bf.setCamera(b.camera);                       // the demo starts from its own view, not the whole-map fit
       viewSel.value = bf.view;
       bf.setShips(world.crafts.map(shipData));
+      bf.warmUp();                                                // every shader is compiled now, not in the middle of the battle
       world.events.drain();
       const unhold = holdSpace(), release = keepControls();
       stop = () => { unwatch(); unhold(); release(); STS.ui.tooltip.hide(); weaponView.dispose(); menu.close(); explain.dispose(); overlays.dispose(); world = null; };

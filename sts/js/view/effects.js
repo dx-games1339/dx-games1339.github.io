@@ -5,7 +5,7 @@
    Weapon looks: Small Cannon = reference "Cannon 1", Medium Cannon = reference "Cannon 2" (the projectile library). Effects scale with the distance to the camera (fxMath.kappa).
 
    const fx = STS.view.createEffects({ T, scene, camera, look, ships (Map id -> ship of shipLook), reducedMotion() });
-                       optional: weaponOf(type) = stats of a weapon that is not in the game; caps { smoke, sparks, shots, sprites } = smaller pools; minRange = a free shot flies at least this far before it fades
+                       optional: weaponOf(type) = stats of a weapon that is not in the game; projectile = draw every shot and hit with this one (warmUp.js); caps { smoke, sparks, shots, sprites } = smaller pools; minRange = a free shot flies at least this far before it fades
    fx.renderSmoke(renderer, size?)   size { x, y } = the pixels of the viewport drawn into, when the engine has only a part of the canvas
    fx.event(ev)        queue a simulation event (ChargeStarted, ChargeCancelled, ShotFired, ProjectileRedirected, ProjectileArrived, ShieldHit, ComponentHit, and ConditionChanged and CraftExploded; others are ignored). It is played when the effect clock
                        (the interpolated simulation time, so a paused battle freezes it) reaches the event's time, so an impact is never ahead of its projectile
@@ -321,7 +321,7 @@ void main() {
     }
     // ================================================================ hull hits: the contact and exit phases of the shot's projectile (phaseFx.js)
     /** The projectile a hit without a shot of its own is drawn from: the one named like the weapon's look, else Small Cannon. */
-    const hitProjectile = weaponType => STS.projectiles.get(M.weaponKey(weaponType)) || STS.projectiles.get('small_cannon');
+    const hitProjectile = weaponType => ctx.projectile || STS.projectiles.get(M.weaponKey(weaponType)) || STS.projectiles.get('small_cannon');
     function hitCtx(pW, nW, dirW, wp, owner, more) {
       const at = pW.clone(), n = nW.clone();
       return Object.assign({ dir: dirW.clone().normalize(), pos: () => at.clone(), normal: () => n.clone(), speed: 0, wp, owner }, more);
@@ -371,7 +371,7 @@ void main() {
 
     /** The projectile whose launch phase a shot plays: the event's own (the preview's pick), else the one named like the weapon's look,
         else Small Cannon. Read at each shot, so a projectile changed in this browser shows at once. */
-    const projectileFor = ev => STS.projectiles.get(ev.projectile || M.weaponKey(ev.weaponType)) || STS.projectiles.get('small_cannon');
+    const projectileFor = ev => ctx.projectile || STS.projectiles.get(ev.projectile || M.weaponKey(ev.weaponType)) || STS.projectiles.get('small_cannon');
 
     /** ShotFired: take a free slot (the oldest when the pool is full), place the shot at the muzzle and play the launch effects. */
     function startShot(ev) {
