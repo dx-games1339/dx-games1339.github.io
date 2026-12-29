@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Rules tests | Space Tactical Simulator</title>
+<link rel="stylesheet" href="css/main.css">
+<style>
+  body { padding: 1.5rem max(1rem, env(safe-area-inset-right)) 3rem max(1rem, env(safe-area-inset-left)); max-width: 52rem; margin: 0 auto; }
+  h1 { font-size: 1.6rem; }
+  #summary { margin: .5rem 0 1.5rem; font-weight: 700; }
+  #summary.pass { color: #3ecf6e; } #summary.fail { color: #ff6b5e; }
+  h2 { font-size: 1.05rem; margin: 1.6rem 0 .4rem; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { padding: .3rem 0 .3rem 1.6rem; position: relative; border-bottom: 1px solid var(--line); font-size: .92rem; }
+  li::before { content: "\2713"; position: absolute; left: 0; color: #3ecf6e; }
+  li.fail::before { content: "\2717"; color: #ff6b5e; }
+  li.note::before { content: "!"; color: var(--hot); font-weight: 700; padding-left: .3rem; }
+  li small { display: block; color: var(--dim); }
+  li.fail small { color: #ff9b92; }
+</style>
+</head>
+<body>
+<h1>Rules tests</h1>
+<p id="summary">Running...</p>
+<div id="out"></div>
+<p><a class="btn btn-link" href="index.html">Back to the game</a></p>
+
+<script src="js/data/catalog.js"></script>
+<script src="js/data/maps.js"></script>
+<script src="js/data/demo-scenario.js"></script>
+<script src="js/data/presets.js"></script>
+<script src="js/data/balance.js"></script>
+<script src="js/data/decisions.js"></script>
+<script src="js/data/projectile-format.js"></script>
+<script src="js/data/projectile-legacy.js"></script>
+<script src="js/data/projectile-files.js"></script>
+<script src="js/data/projectile-library.js"></script>
+<script src="js/sim/rules.js"></script>
+<script src="js/sim/match.js"></script>
+<script src="js/sim/fleet.js"></script>
+<script src="js/sim/mapdef.js"></script>
+<script src="js/view/shipModel.js"></script>
+<script src="js/sim/blueprint.js"></script>
+<script src="js/sim/scenario.js"></script>
+<script src="js/sim/deploy.js"></script>
+<script src="js/sim/ai.js"></script>
+<script src="js/sim/demo.js"></script>
+<script src="js/sim/world.js"></script>
+<script src="js/sim/weapons.js"></script>
+<script src="js/sim/environment.js"></script>
+<script src="js/sim/damage.js"></script>
+<script src="js/sim/energy.js"></script>
+<script src="js/sim/converter.js"></script>
+<script src="js/sim/actions.js"></script>
+<script src="js/sim/jump.js"></script>
+<script src="js/sim/think-clock.js"></script>
+<script src="js/sim/mind/core.js"></script>
+<script src="js/sim/mind/config.js"></script>
+<script src="js/sim/mind/state.js"></script>
+<script src="js/sim/mind/markers.js"></script>
+<script src="js/sim/mind/inputs-craft.js"></script>
+<script src="js/sim/mind/inputs-spatial.js"></script>
+<script src="js/sim/mind/think.js"></script>
+<script src="js/sim/mind/tasks.js"></script>
+<script src="js/sim/mind/plans-move.js"></script>
+<script src="js/sim/mind/plans-attack.js"></script>
+<script src="js/sim/mind/plans-marker.js"></script>
+<script src="js/sim/mind/role-frontline.js"></script>
+<script src="js/sim/mind/role-skirmisher.js"></script>
+<script src="js/sim/mind/role-detachment.js"></script>
+<script src="js/sim/mind/role-supply.js"></script>
+<script src="js/sim/mind/role-screening.js"></script>
+<script src="js/sim/mind/role-vanguard.js"></script>
+<script src="js/sim/mind/role-artillery.js"></script>
+<script src="js/sim/mind/run.js"></script>
+<script src="js/sim/mind/orders.js"></script>
+<script src="js/sim/mind/catalogue.js"></script>
+<script src="js/sim/mind/validate.js"></script>
+<script src="js/sim/role-library.js"></script>
+<script src="js/data/role-files.js"></script>
+<script src="js/sim/role-draft.js"></script>
+<script src="js/sim/observe.js"></script>
+<script src="js/sim/describe-actions.js"></script>
+<script src="js/sim/mind/describe.js"></script>
+<script src="js/sim/combat-view.js"></script>
+<script src="js/sim/runner.js"></script>
+<script src="js/sim/clock.js"></script>
+<script src="js/view/fxMath.js"></script>
+<script src="js/view/phaseFx.js"></script>
+<script src="js/view/projectileStage.js"></script>
+<script src="js/view/perf.js"></script>
+<script src="js/core/guard.js"></script>
+<script src="js/core/settings.js"></script>
+<script src="js/tests/tests.js"></script>
+<script src="js/tests/ed-tests.js"></script>
+<script src="js/tests/projectile-tests.js"></script>
+<script>
+  const results = STS.tests.run();
+  const real = results.filter(r => !r.note), failed = real.filter(r => !r.ok);
+  const summary = document.getElementById('summary');
+  summary.textContent = failed.length ? failed.length + ' of ' + real.length + ' tests failed' : 'All ' + real.length + ' tests passed';
+  summary.className = failed.length ? 'fail' : 'pass';
+  const out = document.getElementById('out');
+  let list = null, last = null;
+  for (const r of results) {
+    if (r.group !== last) { last = r.group; out.append(Object.assign(document.createElement('h2'), { textContent: r.group })); list = document.createElement('ul'); out.append(list); }
+    const li = document.createElement('li');
+    li.className = r.note ? 'note' : r.ok ? '' : 'fail';
+    li.textContent = r.name;
+    if (r.detail) li.append(Object.assign(document.createElement('small'), { textContent: r.detail }));
+    list.append(li);
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="A tactical space combat game: build a fleet, give each craft a role, deploy it, then watch the battle play out on its own. Runs in the browser, no install.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0d1016">
+<title>Space Tactical Simulator</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+<main id="app"></main>
+<noscript><p style="padding:2rem;color:#e9edf3">Space Tactical Simulator needs JavaScript. Enable it and reload.</p></noscript>
+
+<!-- Load order matters: the error guard first (it reports anything that fails after it), then core, then screens, then main.js starts the router. -->
+<script src="js/core/guard.js"></script>
+<script src="js/core/app.js"></script>
+<script src="js/core/settings.js"></script>
+<!-- three.js r128. If it cannot load, only the battlefield screen reports it. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<!-- optional post-processing (bloom); the game works without these -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/MaskPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script src="js/data/catalog.js"></script>
+<script src="js/data/maps.js"></script>
+<script src="js/data/demo-scenario.js"></script>
+<script src="js/data/balance.js"></script>
+<script src="js/data/decisions.js"></script>
+<script src="js/data/projectile-format.js"></script>
+<script src="js/data/projectile-legacy.js"></script>
+<script src="js/data/projectile-files.js"></script>
+<script src="js/data/projectile-library.js"></script>
+<script src="js/data/presets.js"></script>
+<script src="js/sim/rules.js"></script>
+<script src="js/sim/match.js"></script>
+<script src="js/sim/fleet.js"></script>
+<script src="js/sim/mapdef.js"></script>
+<script src="js/view/shipModel.js"></script>
+<script src="js/sim/blueprint.js"></script>
+<script src="js/sim/scenario.js"></script>
+<script src="js/sim/deploy.js"></script>
+<script src="js/sim/ai.js"></script>
+<script src="js/sim/demo.js"></script>
+<script src="js/sim/world.js"></script>
+<script src="js/sim/weapons.js"></script>
+<script src="js/sim/environment.js"></script>
+<script src="js/sim/damage.js"></script>
+<script src="js/sim/energy.js"></script>
+<script src="js/sim/converter.js"></script>
+<script src="js/sim/actions.js"></script>
+<script src="js/sim/jump.js"></script>
+<script src="js/sim/think-clock.js"></script>
+<script src="js/sim/mind/core.js"></script>
+<script src="js/sim/mind/config.js"></script>
+<script src="js/sim/mind/state.js"></script>
+<script src="js/sim/mind/markers.js"></script>
+<script src="js/sim/mind/inputs-craft.js"></script>
+<script src="js/sim/mind/inputs-spatial.js"></script>
+<script src="js/sim/mind/think.js"></script>
+<script src="js/sim/mind/tasks.js"></script>
+<script src="js/sim/mind/plans-move.js"></script>
+<script src="js/sim/mind/plans-attack.js"></script>
+<script src="js/sim/mind/plans-marker.js"></script>
+<script src="js/sim/mind/role-frontline.js"></script>
+<script src="js/sim/mind/role-skirmisher.js"></script>
+<script src="js/sim/mind/role-detachment.js"></script>
+<script src="js/sim/mind/role-supply.js"></script>
+<script src="js/sim/mind/role-screening.js"></script>
+<script src="js/sim/mind/role-vanguard.js"></script>
+<script src="js/sim/mind/role-artillery.js"></script>
+<script src="js/sim/mind/run.js"></script>
+<script src="js/sim/mind/orders.js"></script>
+<script src="js/sim/mind/catalogue.js"></script>
+<script src="js/sim/mind/validate.js"></script>
+<script src="js/sim/role-library.js"></script>
+<script src="js/data/role-files.js"></script>
+<script src="js/sim/role-draft.js"></script>
+<script src="js/sim/observe.js"></script>
+<script src="js/sim/describe-actions.js"></script>
+<script src="js/sim/mind/describe.js"></script>
+<script src="js/sim/combat-view.js"></script>
+<script src="js/sim/clock.js"></script>
+<script src="js/view/camera.js"></script>
+<script src="js/view/perf.js"></script>
+<script src="js/view/shipFx.js"></script>
+<script src="js/view/shipLook.js"></script>
+<script src="js/view/fxMath.js"></script>
+<script src="js/view/damageFx.js"></script>
+<script src="js/view/destructionFx.js"></script>
+<script src="js/view/environmentFx.js"></script>
+<script src="js/view/asteroids.js"></script>
+<script src="js/view/phaseFx.js"></script>
+<script src="js/view/effects.js"></script>
+<script src="js/view/battlefield.js"></script>
+<script src="js/view/projectileStage.js"></script>
+<script src="js/view/timedFx.js"></script>
+<script src="js/ui/menu.js"></script>
+<script src="js/ui/settings.js"></script>
+<script src="js/ui/match.js"></script>
+<script src="js/ui/roleEditor.js"></script>
+<script src="js/ui/lobby.js"></script>
+<script src="js/ui/deploy.js"></script>
+<script src="js/ui/tooltip.js"></script>
+<script src="js/ui/targetMenu.js"></script>
+<script src="js/ui/overlays.js"></script>
+<script src="js/ui/explain.js"></script>
+<script src="js/ui/craftConsole.js"></script>
+<script src="js/ui/componentGrid.js"></script>
+<script src="js/ui/weaponPanel.js"></script>
+<script src="js/ui/roster.js"></script>
+<script src="js/ui/combat.js"></script>
+<script src="js/ui/demo.js"></script>
+<script src="js/ui/battlefield.js"></script>
+<script src="js/ui/balance.js"></script>
+<script src="js/ui/constructorPreview.js"></script>
+<script src="js/ui/constructorEquip.js"></script>
+<script src="js/ui/constructorMap.js"></script>
+<script src="js/ui/constructorLoadout.js"></script>
+<script src="js/ui/constructorFactors.js"></script>
+<script src="js/ui/constructorRoles.js"></script>
+<script src="js/ui/constructorPhases.js"></script>
+<script src="js/ui/constructorProjectiles.js"></script>
+<script src="js/ui/constructor.js"></script>
+<script src="js/ui/scenarioPlay.js"></script>
+<script src="js/ui/placeholders.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

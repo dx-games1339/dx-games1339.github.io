@@ -1,0 +1,65 @@
+/* Attack planners: target candidates, per-group helpers, the attack order. */
+(function (root) {
+  'use strict';
+  const STS = root.STS = root.STS || {}, mind = STS.mind, sim = STS.sim;
+  const EPS = 1e-9;                                                        // math
+  /** A weapon is never ordered onto a craft of its own side, whatever the task scores; only a converter (a civilian device) acts on allies.
+      A manual order can still do it (D30). */
+  const candidates = (def, ctx) => {
+    const reach = pickReach(ctx);
+    return mind.queryObjects(def.action.candidates, ctx)
+      .filter(e => !(ctx.group && ctx.group.kind === 'weapon' && e.team === ctx.me.team) && (reach === null || mind.dist(ctx.craft.pos, e.pos) <= reach));
+  };
+  /** A converter never picks a craft farther than converterPickRanges x its range; null = no limit (not a converter group). */
+  function pickReach(ctx) {
+    if (!ctx.group || ctx.group.kind !== 'converter') return null;
+    const g = mind.groupsOf(ctx.me).find(x => x.id === ctx.group.id);
+    return mind.num(ctx.me, 'c:converterPickRanges') * STS.data.devices[g.conv.type].range;
+  }
+  const scoreAll = (def, ctx) => candidates(def, ctx).map(e => {
+    const cctx = Object.assign(mind.candidateContext(ctx, e), { keyBase: 't:' + (mind.data().actionOwners[def.id] || def.id) + '/action/candidateFactors' });
+    const r = mind.evaluate(def.action.candidateFactors, cctx);
+    return { id: e.id, pos: e.pos.slice(), score: r.total, lines: r.lines };
+  });
+
+  /** How much the best other candidate beats the current target, both scored as if nothing were ordered; null when it does not. */
+  function betterTargetGap(def, ctx) {
+    const all = scoreAll(def, Object.assign({}, ctx, { group: Object.assign({}, ctx.group, { target: null, queuedTargets: [] }) }));
+    const now = all.find(x => x.id === ctx.group.target), others = all.filter(x => x !== now);
+    if (!now || !others.length) return null;
+    const gap = Math.max(...others.map(x => x.score)) - now.score;
+    return gap > 0 ? gap : null;
+  }
+
+  /** Called per weapon group before its task is judged. */
+  function prepareGroup(ctx, group, def) {
+    if (!def.action.candidateFactors) return;
+    const ordered = new Set(ctx.group.queuedTargets.concat(ctx.group.target != null ? ctx.group.target : []));
+    const all = scoreAll(def, ctx), max = Math.max(...all.map(x => x.score));
+    ctx.bestTargetOrdered = all.some(x => ordered.has(x.id) && x.score > max - EPS);
+    ctx.group.betterTargetGap = ctx.group.target != null ? betterTargetGap(def, ctx) : null;
+  }
+
+  /** The best candidate is taken even when its score is negative. */
+  function plan(task, ctx, world, onTie) {
+    const items = scoreAll(task, ctx), best = items.length ? mind.pickBest(items, world, onTie) : null;
+    return { kind: 'candidates', items, bestId: best ? best.id : null, score: best ? best.score : 0, instant: false, vetoed: !best,
+      payload: best ? { kind: 'attack', groupId: ctx.group.id, targetId: best.id, range: mind.taskRange(ctx.me) } : null };
+  }
+
+  /** Every weapon of the group shoots, at the order's range when it has one; a converter transfers.
+      False only when no device of the group took the order. */
+  function start(world, craft, inst) {
+    const g = mind.groupsOf(craft).find(x => 'weaponGroup:' + x.id === inst.component), p = inst.payload;
+    if (!g) return false;
+    const weapon = g.kind === 'weapon', ranged = weapon && p.range > 0;
+    const type = !weapon ? 'transfer' : ranged ? 'shootAtDistance' : 'shoot';
+    return g.devices.map(d => sim.actions.set(world, craft.id, { type, slot: g.kind + ':' + d.id,
+      params: ranged ? { targetId: p.targetId, distance: p.range } : { targetId: p.targetId } }, { owner: inst.uid }).ok).some(Boolean);
+  }
+
+  mind.registerSets({ enemiesInRadius: ctx => ctx.enemies, chargeableAllies: ctx => ctx.allies.filter(a => mind.suppliable(a) && a.energyFraction < 1) });
+  mind.starters.attack = start;
+  mind.registerPlanners({ attackTarget: { component: 'weaponGroup', plan, start } });
+  Object.assign(mind, { prepareGroup, betterTargetGap });
+})(typeof globalThis !== 'undefined' ? globalThis : window);
