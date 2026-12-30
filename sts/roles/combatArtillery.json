@@ -27,7 +27,8 @@
   "rivalRangeFraction": 0.8,
   "rivalCostRatio": 1.5,
   "direCostBalance": 3,
-  "safeRangeFraction": 1.5
+  "safeRangeFraction": 1.5,
+  "fireRangeFraction": 0.85
  },
  "goals": {
   "arSelfPreserve": {

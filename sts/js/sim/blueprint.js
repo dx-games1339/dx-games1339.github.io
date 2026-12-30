@@ -36,10 +36,7 @@
       const { exterior, interior } = out; delete out.exterior; delete out.interior;
       if (!Number.isInteger(exterior) || !Number.isInteger(interior) || !Number.isInteger(d.cls) || d.cls < 0 || d.cls >= STS.data.view.classes.od.length) throw new Error('Slots and size class must be whole numbers in range.');
       if (!Array.isArray(d.equipment) || d.equipment.length > 40) throw new Error('A loadout needs an equipment list of at most 40 items.');
-      // the ceasefire level is a hull property with no field in the editor yet; a file without it gets the game's default
-      const ceasefire = d.ceasefireEnergy === undefined ? STS.data.rules.energy.ceasefireEnergy : d.ceasefireEnergy;
-      if (typeof ceasefire !== 'number' || !(ceasefire >= 0 && ceasefire <= 1)) throw new Error('Ceasefire energy level must be a number from 0 to 1.');
-      Object.assign(out, { ceasefireEnergy: ceasefire, slots: { exterior, interior }, cls: d.cls, blocks: types.ship(d).blocks, equipment: d.equipment.slice(), config: STS.fleet.readConfig(d.config) });
+      Object.assign(out, { slots: { exterior, interior }, cls: d.cls, blocks: types.ship(d).blocks, equipment: d.equipment.slice(), config: STS.fleet.readConfig(d.config) });
       if (!STS.rules.equipmentFits(out.slots, out.equipment)) throw new Error('The equipment does not fit this hull or is unknown.');
       const bad = STS.fleet.validateConfig(out.config).errors;
       if (bad.role) throw new Error('The role is missing or not playable.');
@@ -294,7 +291,6 @@
   function fromHull(id) {
     const q = STS.data.hulls[id];
     return make('loadout', q.name, { slots: q.slots, cost: q.cost, integrity: q.integrity, visibility: q.visibility, speed: q.speed, energyMax: q.energyMax, moveUpkeep: q.moveUpkeep, turnTime: STS.rules.turnTime(q),
-      ceasefireEnergy: q.ceasefireEnergy,
       hullSize: q.composition.hull, reactorSize: q.composition.internals.reduce((n, p) => n + p.size, 0), dangerSmall: q.dangerZone.small, dangerLarge: q.dangerZone.large,
       cls: q.model.cls, blocks: fromSpec(q.name, STS.shipModel.shipSpec(id)).blocks, equipment: DEFAULT_GEAR.slice(), config: STS.fleet.defaultConfig() });
   }

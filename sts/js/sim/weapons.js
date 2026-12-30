@@ -111,8 +111,8 @@
     const charge = w.state !== 'charging' && def.chargeTime > 0 ? def.chargeTime * (def.chargeRate || 0) : 0;
     const cost = (def.shotEnergy || 0) + charge;
     if (c.energy < cost - EPS) return 'energy';
-    // ceasefire (spec 8.11): a shot that costs energy may not leave less than the hull's share of the capacity
-    if (cost > 0 && c.energy - cost < (c.hullDef.ceasefireEnergy || 0) * c.energyMax - EPS) return 'lowEnergy';
+    // ceasefire (spec 8.11): a shot that costs energy may not leave less than the craft's "minimum energy to fire" share of the capacity
+    if (cost > 0 && c.energy - cost < (c.minFireEnergy || 0) / 100 * c.energyMax - EPS) return 'lowEnergy';
     return null;
   }
   const holdsFire = (c, w, def, odds) => holdReason(c, w, def, odds) !== null;

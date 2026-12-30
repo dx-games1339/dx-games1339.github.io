@@ -11,7 +11,6 @@
   function hullOfLoadout(l) {
     return { id: CUSTOM, name: l.name || 'Custom ship', slots: Object.assign({}, l.slots), cost: l.cost, integrity: l.integrity, visibility: l.visibility,
       speed: l.speed, energyMax: l.energyMax, moveUpkeep: l.moveUpkeep, turnTime: l.turnTime,
-      ceasefireEnergy: l.ceasefireEnergy,
       jump: { rangeFrac: 0, prepTime: 0 },                                                     // loadouts have no jump (D12)
       model: { blocks: l.blocks.map(b => Object.assign({}, b)), cls: l.cls },
       composition: { hull: l.hullSize, internals: l.reactorSize > 0 ? [{ id: 'reactor', size: l.reactorSize }] : [] },

@@ -34,7 +34,7 @@
 
   // the craft stats behind the information mark, all in craft.mind.settings; a name not given here is the craft value's own label
   const STATS = [['evaluationRadius', 'Evaluation range', ' u'], ['intelligence', 'Intelligence'], ['preferredRange', 'Preferred range', ' u'],
-    ['aggression'], ['caution'], ['opportunism'], ['focus'], ['responsiveness'], ['authority']];
+    ['aggression'], ['caution'], ['opportunism'], ['focus'], ['responsiveness'], ['authority'], ['minFireEnergy', 'Minimum energy to fire', '%']];
 
   /* The line under the console's title: the hull, the role in brackets and an information mark with the craft's stats.
      Part of the dock, so only large screens have it.

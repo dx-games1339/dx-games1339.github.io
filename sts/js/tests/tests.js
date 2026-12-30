@@ -875,7 +875,7 @@
     t('a charge starts only with the energy for the whole charge and the shot', () => withCharge({}, () => {
       const run = energy => {
         const w = duel(['small_cannon'], 300), c = w.byId.get('p1-a'); c.generation = 0; c.energyMax = 100; c.energy = energy;
-        c.hullDef = Object.assign({}, c.hullDef, { ceasefireEnergy: 0 });    // this test is about paying for the shot
+        c.minFireEnergy = 0;    // this test is about paying for the shot
         SIM.assignTarget(w, 'p1-a', 0, 'p2-b'); const ev = go(w, 200), wp = c.weapons[0];
         return { started: ofType(ev, 'ChargeStarted').length, shots: ofType(ev, 'ShotFired').length, left: c.energy, hold: SIM.holdReason(c, wp, STS.data.weapons.small_cannon, SIM.shotOdds(w, c, wp, w.byId.get('p2-b'))) };
       };
@@ -975,16 +975,13 @@
     t('holdReason: chance below the order hit chance', () => { const s = readyAt(300); s.wp.minChance = 101; return eq(why(s), 'chance'); });
     t('holdReason: energy below the shot energy', () => {
       const s = readyAt(300); s.def = Object.assign({}, s.def, { shotEnergy: 10 }); s.c.energy = 9;
-      s.c.hullDef = Object.assign({}, s.c.hullDef, { ceasefireEnergy: 0 }); const a = why(s); s.c.energy = 10;
+      s.c.minFireEnergy = 0; const a = why(s); s.c.energy = 10;
       return eq([a, why(s)].join(), 'energy,');
     });
     const floored = (energy, level = 0.2) => { const s = readyAt(300); s.def = Object.assign({}, s.def, { shotEnergy: 10 });
-      s.c.hullDef = Object.assign({}, s.c.hullDef, { ceasefireEnergy: level }); s.c.energyMax = 100; s.c.energy = energy; return why(s); };
+      s.c.minFireEnergy = level * 100; s.c.energyMax = 100; s.c.energy = energy; return why(s); };
     t('holdReason: lowEnergy when the shot would pass the ceasefire level, not when it ends on it', () => eq([floored(29), floored(30), floored(10, 0)].join(), 'lowEnergy,,'));
-    t('a ship file without a ceasefire level gets the default; its own level is kept', () => {
-      const doc = STS.blueprint.fromHull('firefly'), plain = Object.assign({}, doc); delete plain.ceasefireEnergy;
-      const read = d => STS.blueprint.make('loadout', 'x', d).ceasefireEnergy;
-      return eq([read(plain), read(Object.assign({}, doc, { ceasefireEnergy: 0.4 }))].join(), STS.data.rules.energy.ceasefireEnergy + ',0.4'); });
+    t('minimum energy to fire is a craft setting: 13% unless the craft sets its own', () => eq([STS.fleet.craftValuesOf({}).minFireEnergy, STS.fleet.readConfig({ role: 'scout', minFireEnergy: 1 }).minFireEnergy].join(), '13,1'));
     t('aimTotal is the rolled aim time and stays while the aim runs down', () => {
       const s = readyAt(300), a = ofType(go(s.w, 1), 'AimStarted')[0], t0 = s.wp.aimTotal; go(s.w, 10);
       return (t0 === a.aimTime && s.wp.aimTotal === a.aimTime && s.wp.aimRemaining < s.wp.aimTotal) || [a.aimTime, t0, s.wp.aimTotal, s.wp.aimRemaining].join();

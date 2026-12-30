@@ -280,7 +280,7 @@
      
       const n = fire(w, aimed()).length; return (n === 1 && near10(a.energy, 50 - C11().shotEnergy) === true) || [n, a.energy].join(); });
     t('without the energy the weapon stays ready, then fires at once with no new aim', () => { const { w, a, gun } = duel(); EN.assignTarget(w, 'a', 0, 'b'); a.energy = C11().shotEnergy - 1; a.generation = C11().energyUpkeep;
-      const none = fire(w, aimed()).length, held = [gun.state, gun.cooldown].join(); a.energy = C11().shotEnergy + a.hullDef.ceasefireEnergy * a.energyMax; const ev = ED.run(w, w.dt);
+      const none = fire(w, aimed()).length, held = [gun.state, gun.cooldown].join(); a.energy = C11().shotEnergy + a.minFireEnergy / 100 * a.energyMax; const ev = ED.run(w, w.dt);
       return (none === 0 && held === 'ready,0' && ED.ofType(ev, 'ShotFired').length === 1 && !ED.ofType(ev, 'AimStarted').length) || [none, held].join(); });
     t('shooting alone cannot take a craft offline', () => { const { w, a, gun } = duel(); EN.assignTarget(w, 'a', 0, 'b'); a.energy = 1; a.generation = C11().energyUpkeep;
       const ev = ED.run(w, 60); return (!ED.ofType(ev, 'ShotFired').length && !ED.ofType(ev, 'CraftOffline').length && a.energy === 1) || a.energy; });

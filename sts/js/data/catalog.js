@@ -14,7 +14,6 @@
       speed: 16.7,                              // flat movement speed, map units per second; the same on every map
       turnTime: 12,                              // seconds for a 180 degree turn (only while moving)
       energyMax: 100, moveUpkeep: 0,            // energy: capacity, and use per second while moving (hulls generate nothing)
-      ceasefireEnergy: 0.13,                    // weapons hold fire when a shot would leave less than this share of energyMax
       jump: { rangeFrac: 0.20, prepTime: 45 },  // range as a share of the diagonal D; seconds of preparation (jumps are unused, D12)
       // Visual only: generator formula (1 standard, 2 tornado), size class (see view.classes) and seed of the generated model.
       // modelScale (size of every cuboid, so of the whole craft; 1 = class diameter) and cuboids (their number) are editable on the Game balance screen.
@@ -28,7 +27,6 @@
       speed: 13,
       turnTime: 12,                                // seconds for a 180 degree turn
       energyMax: 130, moveUpkeep: 0.15,
-      ceasefireEnergy: 0.13,                    // weapons hold fire when a shot would leave less than this share of energyMax
       jump: { rangeFrac: 0.30, prepTime: 80 },
       model: { formula: 1, cls: 1, seed: 40417 },         // Frigate class
       composition: { hull: 300, internals: [{ id: 'reactor', size: 50 }] },
@@ -39,7 +37,6 @@
       speed: 10,
       turnTime: 12,
       energyMax: 140, moveUpkeep: 0.2,
-      ceasefireEnergy: 0.13,                    // weapons hold fire when a shot would leave less than this share of energyMax
       jump: { rangeFrac: 0.40, prepTime: 120 },
       model: { formula: 1, cls: 2, seed: 1028 },         // Cruiser class
       composition: { hull: 500, internals: [{ id: 'reactor', size: 80 }] },
@@ -95,7 +92,7 @@
     matchBudget: { min: 100, max: 5000, step: 100 },   // limits for the Match Configuration screen (spec 3.3); step is only the spinner increment
     maxFleet: 10,
     // Energy (spec 8.11): how long a craft that cannot pay its upkeep stays offline, how long switching a part takes, how often upkeep is paid, how long shots are remembered
-    energy: { offlineSeconds: 30, powerSwitchSeconds: 10, upkeepPeriod: 1, shotLogSeconds: 30, ceasefireEnergy: 0.13 },   // ceasefireEnergy: for a ship file without its own
+    energy: { offlineSeconds: 30, powerSwitchSeconds: 10, upkeepPeriod: 1, shotLogSeconds: 30 },
 
     // 8.8.2 extra visibility: every shot adds the weapon's visibilityGain points. After `first` s without a gain the extra is multiplied
     // by `keep`, again `second` s later and `third` s after that; `reset` s later it is gone

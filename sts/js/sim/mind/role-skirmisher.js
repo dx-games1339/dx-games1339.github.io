@@ -13,11 +13,11 @@
   }
   /** The distance the role keeps. */
   const standoffOf = craft => shareOfRange(craft, 'standoffFraction');
-  /** The range an attack order carries, read when the order is given: "Fire range fraction" for a role that has a standoff distance
-      (a role copy saved without it takes the standoff distance), else the preferred range. */
+  /** The range an attack order carries, read when the order is given: "Fire range fraction" of the longest weapon range for a role that
+      has it, else the standoff distance for a role that has one, else the preferred range. */
   const hasFireRange = craft => mind.data().roleParams.some(p => p.k === 'fireRangeFraction' && craft.config.role in p.byRole);
-  const taskRange = craft => !hasStandoff(craft) ? craft.mind.settings.preferredRange
-    : hasFireRange(craft) ? shareOfRange(craft, 'fireRangeFraction') : standoffOf(craft);
+  const taskRange = craft => hasFireRange(craft) ? shareOfRange(craft, 'fireRangeFraction')
+    : hasStandoff(craft) ? standoffOf(craft) : craft.mind.settings.preferredRange;
 
   /** Hold long range: keep the role's share of the longest maximum range among the mounted weapons from the enemy inside the
       evaluation radius that the task's candidate factors score highest. A craft without a weapon takes the share of its preferred range. */
