@@ -151,7 +151,7 @@
     const D9 = {
       c1_cannon: [1, 30, 200, 450, 10, 20, 25, 2000, 100, 225, 'small_cannon'], c1_medium_cannon: [1, 60, 150, 600, 10, 25, 90, 3400, 200, 275, 'medium_cannon'],
       c1_large_cannon: [1, 50, 350, 700, 20, 50, 110, 3400, 350, 275, 'large_cannon'], c2_small_cannon: [1, 60, 150, 350, 3, 10, 100, 3100, 200, 225, 'small_cannon'],
-      c2_medium_cannon: [1, 80, 350, 750, 20, 50, 560, 8700, 500, 275, 'medium_cannon'], c2_large_cannon: [1, 120, 500, 900, 25, 90, 1100, 10000, 1000, 275, 'medium_cannon']
+      c2_medium_cannon: [1, 80, 350, 750, 20, 50, 560, 8700, 500, 275, 'medium_cannon'], c2_large_cannon: [1, 250, 500, 1900, 32, 90, 700, 11000, 3500, 275, 'c3_artillery']
     };
     for (const [id, row] of Object.entries(D9)) t(id + ' equals the D9 table', () => { const w = W()[id];
       return eq(JSON.stringify([w.slots, w.cost, w.preferredRange, w.maxRange, w.aimTime, w.cooldown, w.impact, w.preferredVisibility, w.visibilityGain, w.vRef, w.look]), JSON.stringify(row)) === true && w.aimVariation === 0.25; });
@@ -948,7 +948,8 @@
     const craft = (id, role = 'scout', equipment = ['c1_cannon']) => ({ id, hull: 'firefly', equipment, config: { role } });
     g('ED S31 role picker');
     t('exactly the playable roles are offered, each with a name and a hint', () => { const r = FL().readyRoles(), ready = Object.keys(STS.data.decisions.roles).filter(id => STS.mind.roleStatus(id).ready);
-      return eq([r.map(x => x.id).join(), r.every(x => x.name && x.hint)].join('|'), [ready.join(), true].join('|')); });
+      const ids = r.map(x => x.id);   // roles added by a role file or a scenario are offered too
+      return (ready.every(id => ids.includes(id)) && r.every(x => STS.mind.roleStatus(x.id).ready && x.name && x.hint)) || ids.join(); });
     t('a role that is not ready is refused and nothing changes', () => { const cs = [craft('a')], r = FL().setConfig(cs, 'a', { role: 'combatAdvanced' });
       return eq([r.ok, r.errors.role, r.crafts === cs].join(), 'false,That role is not playable.,true'); });
     t('set for all sets every craft, or none', () => { const cs = [craft('a', 'x'), craft('b', 'y')], ok = FL().setConfigAll(cs, { role: 'scout' }), bad = FL().setConfigAll(cs, { role: 'x' });
@@ -1726,12 +1727,11 @@
       const secs = D().numbers.powerSwitchSeconds, on = () => !STS.sim.powerParts(s.me).find(x => x.id === id).off;
       ED.run(s.w, secs - 0.2); const early = on(); ED.run(s.w, 0.4);
       return eq([before, seen, p.payload.mode, secs, early, on()].join(), 'false,true,on,10,false,true'); });
-    t('one random converter; a draw only when there is a choice', () => {
-      const run = n => { const s = setup([], { eq: Array(n).fill('energy_converter').concat('c2_reactor') }); off(s, s.me.converters.map(v => v.id));
-        let draws = 0; const w = Object.create(s.w); w.random = () => { draws++; return s.w.random(); };
-        const p = M().lookup('planners', 'switchRandomConverter').plan(task('enableConverters'), ctxOf(s), w, () => {});
-        return [p.payload.componentIds.length, draws].join(' '); };
-      return eq([run(1), run(2)].join(), '1 0,1 1'); });
+    t('of equal converters the first in weapon group order is switched on, without a draw', () => {
+      const s = setup([], { eq: ['energy_converter', 'energy_converter', 'c2_reactor'] }); off(s, s.me.converters.map(v => v.id));
+      let draws = 0; const w = Object.create(s.w); w.random = () => { draws++; return s.w.random(); };
+      const p = M().lookup('planners', 'switchBestConverter').plan(task('enableConverters'), ctxOf(s), w, () => {});
+      return eq([p.payload.componentIds.join() === s.me.converters[0].id, draws].join(), 'true,0'); });
     t('no switched-off converter: the action is vetoed', () => { const p = plan(setup(), 'enableConverters'); return eq([p.vetoed, p.payload].join(), 'true,'); });
     t('chargeUpAlly scores by distance, capacity, charge and hull value', () => { const s = setup([100]); s.ally(0).energy = 20;
       const p = plan(s, 'chargeUpAlly', M().groupContext(ctxOf(s), convGroup(s)));
@@ -1819,7 +1819,7 @@
     const NEEDY = { 'p:clusterEnergyShare': 0.2 };
     t('the zone is placed near the needy ally: range 110, 900 s, linked to the craft', () => { const s = setup(undefined, NEEDY); const tr = think(s), m = zones(s)[0];
       return eq([tr.placed.taskId, zones(s).length, m.range, Math.round((m.deadlineTick - m.placedTick) * s.w.dt), m.assignees.join(),
-        Math.hypot(m.pos[0] - 1800, m.pos[1] - 1500) <= 500, s.me.mind.supplyZoneId === m.id].join(), 'energyDeliveryMark,1,110,900,sup,true,true'); });
+        Math.hypot(m.pos[0] - 1800, m.pos[1] - 1500) <= 900, s.me.mind.supplyZoneId === m.id].join(), 'energyDeliveryMark,1,110,900,sup,true,true'); });
     t('the trace lists the clusters with the chosen one', () => { const rows = think(setup()).goals[0].clusters;
       return eq([rows.map(r => r.id).join(' '), rows.filter(r => r.chosen).map(r => r.id).join(), rows[2].chosenId, rows[0].value].join(), 'a0 a1 a2,a0,a0,-25'); });
     t('no zone when all allies are full', () => { const s = setup([[300, 0], [400, 0]]), p = plan(s); think(s);
@@ -3552,6 +3552,124 @@
 
   });
 
+  groups.push(({ g, t, eq, ED }) => {
+    g('ED S63 delivery under threat');
+    const M = () => STS.mind;
+    // Delivery at 600, the ally at 1800 with no energy, one enemy with a C1 Large Cannon `gap` u beyond the ally
+    const setup = (opportunism, caution, gap = 400, seed = 1) => {
+      const w = ED.world([{ id: 'sup', team: 0, x: 600, y: 1500, hull: 'bastion', eq: ['energy_converter'], role: 'supplyDelivery',
+        cfg: { opportunism, caution, roleConst: { supplyDelivery: { 'c:impulsive': 0 } } } }, { id: 'a0', team: 0, x: 1800, y: 1500 },
+        { id: 'e0', team: 1, x: 1800 + gap, y: 1500, eq: ['c1_large_cannon'] }], { seed });
+      const me = w.byId.get('sup'); me.energyMax = me.energy = 1000; w.byId.get('a0').energy = 0;
+      return { w, me };
+    };
+    const ctxOf = s => Object.assign(M().snapshot(s.w, s.me), { me: s.me });
+    const fire = s => { s.me.status.shots = [{ weaponId: 'x', tick: s.w.tick }]; };
+    const def = id => Object.assign({ id }, STS.data.decisions.tasks[id]);
+    const zone = s => { const p = M().lookup('planners', 'placeSupplyZone').plan(def('energyDeliveryMark'), ctxOf(s), s.w, () => {}); return p.vetoed ? null : p.payload.point; };
+    const total = (s, factors) => M().evaluate(factors, ctxOf(s)).total;
+    const start = s => total(s, STS.data.decisions.goals.supplyMarking.factors);
+    const mark = s => { const m = M().addMarker(s.w, s.me, 'supplyZone', [1800, 1500], { range: 110, lifetime: 900, assignees: ['sup'] }); s.me.mind.supplyZoneId = m.id; };
+    const abort = s => total(s, def('abortSupply').factors), move = s => total(s, def('moveToSupply').factors);
+
+    t('low Caution marks inside enemy weapon reach, default Caution never does', () => {
+      const reached = caution => Array.from({ length: 20 }, (_, i) => zone(setup(1, caution, 400, i + 1)))
+        .filter(p => p && Math.hypot(p[0] - 2200, p[1] - 1500) <= 700).length;
+      return eq([reached(0.3) > 0, reached(1)].join(), 'true,0'); });
+    t('when nothing near the ally will do, the zone goes farther out', () => {
+      const p = zone(setup(1, 1, 200)); return eq(!!p && Math.hypot(p[0] - 1800, p[1] - 1500) > 500, true); });
+    t('one search: a point per intelligence, within 900 u of the ally', () => { const s = setup(1, 1, 200);
+      const l = M().lookup('planners', 'placeSupplyZone').plan(def('energyDeliveryMark'), ctxOf(s), s.w, () => {}).items;
+      return eq([l.length, l.every(i => Math.hypot(i.pos[0] - 1800, i.pos[1] - 1500) <= 900)].join(), s.me.mind.settings.intelligence + ',true'); });
+    t('Opportunism decides how willing the start is with the ally in enemy reach', () => {
+      const v = [0.3, 1, 2.5].map(o => start(setup(o, 1))); return eq(v[0] < v[1] && v[1] < v[2], true); });
+    t('no abort without fire', () => { const s = setup(0, 3); mark(s); return eq(abort(s) < 0, true); });
+    t('under fire high Caution aborts and low Caution goes on', () => {
+      const r = [0.3, 2.5].map(c => { const s = setup(1, c); mark(s); fire(s); return abort(s) > move(s); }); return eq(r.join(), 'false,true'); });
+    t('arrived and under fire, a low Caution craft stays', () => { const s = setup(1, 0.3); mark(s);
+      s.w.markers.find(m => m.type === 'supplyZone').type = 'supplyArrived'; fire(s); return eq(abort(s) <= 0, true); });
+    t('fire older than 45 s is forgotten', () => { const s = setup(1, 2.5); mark(s); fire(s); s.w.tick += Math.round(46 / s.w.dt); return eq(abort(s) < 0, true); });
+    t('the abort drops the supply zone and records no empty delivery', () => { const s = setup(1, 2.5); mark(s); fire(s);
+      const d = def('abortSupply'), p = M().lookup('planners', 'abortSupplyMission').plan(d, ctxOf(s), s.w, () => {});
+      M().placeTask(s.w, s.me, d, 'hull', p.payload);
+      return eq(s.w.markers.filter(m => m.type === 'supplyZone' || m.type === 'supplyDelivered').length, 0); });
+  });
+
+  groups.push(({ g, t, eq, ED }) => {
+    g('ED S64 sample points only for tasks in line to win');
+    const M = () => STS.mind;
+    const flat = v => [{ id: 'v', label: 'v', kind: 'flat', input: 'always', value: v }];
+    const task = (score, pointScore) => ({ component: 'hull', deadline: 100, replaces: true, cancelWhen: [], factors: flat(score),
+      action: { type: 'moveToSampledPoint', samples: 5, minPointScore: 0, pointFactors: flat(pointScore) } });
+    const think = (tasks, earlier) => {
+      const w = ED.world([{ id: 'a', team: 0, x: 1000, y: 1000, role: 'scout', cfg: { roleConst: { scout: { 'c:impulsive': 0 } } } }]);
+      const tr = M().think(w, w.byId.get('a'), { goals: [{ id: 'g', factors: flat(50), tasks: Object.keys(tasks) }], tasks }, earlier);
+      return tr.tasks.map(k => [k.id, k.plan ? k.plan.items.length : 0, k.status].join(':')).join(' ');
+    };
+    t('only the winner places points', () => eq(think({ low: task(40, 1), top: task(90, 1) }), 'low:0:rejected top:5:placed'));
+    t('a winner with nowhere to go hands over to the next, and no further', () =>
+      eq(think({ a: task(90, -1), b: task(70, 1), c: task(40, 1) }), 'a:5:rejected b:5:placed c:0:rejected'));
+    t('a task already decided this cycle places no points', () =>
+      eq(think({ a: task(90, 1), b: task(70, 1) }, [{ taskId: 'a', component: 'hull' }]), 'a:0:rejected b:0:rejected'));
+  });
+
+  groups.push(({ g, t, eq, ED }) => {
+    g('ED S65 choices are scored by candidate factors');
+    const M = () => STS.mind;
+    const pick = (role, taskId, farther) => {
+      const w = ED.world([{ id: 'me', team: 0, x: 1000, y: 1000, eq: ['c1_cannon'], role }, { id: 'near', team: 1, x: 1300, y: 1000 }, { id: 'far', team: 1, x: 1700, y: 1000 }]);
+      const me = w.byId.get('me'), def = Object.assign({ id: taskId }, STS.data.decisions.tasks[taskId]);
+      if (farther) def.action = Object.assign({}, def.action, { candidateFactors: def.action.candidateFactors.map(f => Object.assign({}, f, { scale: -f.scale })) });
+      return M().lookup('planners', def.action.type).plan(def, Object.assign(M().snapshot(w, me), { me }), w, () => {}).bestId;
+    };
+    t('the kept-off enemy follows the factor: closer as shipped, farther when it is turned round', () =>
+      eq([pick('skirmisher', 'holdStandoff'), pick('skirmisher', 'holdStandoff', true)].join(), 'near,far'));
+  });
+
+  groups.push(({ g, t, eq, ED }) => {
+    g('ED closing in to charge and firing on the way (D73, D74)');
+    const M = () => STS.mind;
+    const setup = (role, dx, extra = []) => {
+      const w = ED.world([{ id: 'sup', team: 0, x: 1500, y: 1500, hull: 'bastion', eq: ['energy_converter'], role },
+        { id: 'a0', team: 0, x: 1500 + dx, y: 1500, hull: 'bastion', role: 'idle' }].concat(extra), { seed: 3 });
+      for (const c of w.crafts) c.think = null;
+      const me = w.byId.get('sup'), a = w.byId.get('a0'); a.energy = 0.3 * a.energyMax;
+      return { w, me, ctx: () => Object.assign(M().snapshot(w, me), { me }) };
+    };
+    const worth = s => M().registries.inputs['craft.closeChargeWorth'].read(s.ctx(), {});
+    t('an ally just out of converter range is worth closing in on, a far one and one in range are not', () =>
+      eq([200, 900, 100].map(dx => worth(setup('supplyGenerator', dx)) > 0).join(), 'true,false,false'));
+    t('higher opportunism makes the same ally worth more', () => { const s = setup('supplyGenerator', 250), low = worth(s);
+      s.me.mind.settings.opportunism = 3; return worth(setup('supplyGenerator', 250)) <= low && worth(s) > low; });
+    t('both supply roles can judge it with an armed enemy in the radius, and hold when it is close', () =>
+      eq(['supplyGenerator', 'supplyDelivery'].flatMap(role => [2500, 250].map(x =>
+        worth(setup(role, 200, [{ id: 'foe', team: 1, x: 1500 - x, y: 1500, eq: ['c1_cannon'] }])) > 0)).join(), 'true,false,true,false'));
+    t('the closing task orders keep distance inside converter range', () => {
+      const s = setup('supplyGenerator', 200), d = Object.assign({ id: 'closeToCharge' }, STS.data.decisions.tasks.closeToCharge);
+      const p = M().lookup('planners', 'closeToAlly').plan(d, s.ctx(), s.w);
+      return eq([p.payload.kind, p.payload.targetId, p.payload.distance < STS.data.devices.energy_converter.range].join(), 'keepDistance,a0,true'); });
+    t('Detachment fires on the way from inside its movement goal', () => STS.data.decisions.goals.detachmentMovement.tasks.includes('detachmentMoveFire'));
+  });
+
+  groups.push(({ g, t, eq, ED }) => {
+    g('ED S66 Artillery recognises enemy artillery');
+    const M = () => STS.mind;
+    const rival = caution => {
+      const L = M().library;
+      if (!STS.roleFiles && typeof require === 'function') require('../data/role-files.js');
+      L.clear(); L.loadBuiltIn(STS.roleFiles);
+      try {
+        const w = ED.world([{ id: 'a', team: 0, x: 1000, y: 1000, eq: ['c1_large_cannon'], role: 'combatArtillery', cfg: caution === undefined ? {} : { caution } },
+          { id: 'e', team: 1, x: 2000, y: 1000, eq: ['c1_large_cannon'] }]);
+        const me = w.byId.get('a'), ctx = Object.assign(M().snapshot(w, me), { me });
+        return M().registries.inputs['obj.artilleryRival'].read(Object.assign({}, ctx, { candidate: ctx.enemies[0] }), {});
+      } finally { L.clear(); }
+    };
+    t('with Caution left at its default, as with it set to 1', () => eq([rival(), rival(1)].join(), 'true,true'));
+    t('high Caution rules out an enemy that costs too much', () => eq(rival(3), false));
+  });
+
   STS.tests.ed = ED;
   STS.tests.extra = (STS.tests.extra || []).concat(groups.map(fn => h => fn(Object.assign({ ED }, h))));
+
 })(typeof globalThis !== 'undefined' ? globalThis : window);

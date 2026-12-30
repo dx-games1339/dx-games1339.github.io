@@ -23,9 +23,9 @@
     const phases = { pre: [], launch: [], travel: [], contact: [], exit: [] };
     const add = (phase, type, o) => phases[phase].push(F.TYPES[type] ? F.effect(type, phase, o) : Object.assign({ type }, o));
     const out = { format: F.FORMAT, version: F.VERSION, id, name };
-    const fixed = { plRadius: Math.round(Math.max(6, (w.haloSize || 3) * 5)), plColor: w.halo || '#ffffff' };
+    const lightRadius = Math.round(Math.max(6, (w.haloSize || 3) * 5));
     const rip = !!w.riptide, tint = g('tint', '#ff6a4d');
-    for (const row of F.PROPERTIES) out[row.key] = g(row.key, fixed[row.key] === undefined ? row.def : fixed[row.key]);
+    for (const row of F.PROPERTIES) out[row.key] = g(row.key, row.def);
     out.preLead = rip ? g('rtPreTime', 0) : 0;
 
     const motion = P => ({ hold: g(P + 'Hold', 0), vt: g(P + 'VT', 0), acc: g(P + 'Acc', 0), cap: g(P + 'Cap', 0) });   // speed profile after the target distance
@@ -66,6 +66,8 @@
     if (rip) add('travel', 'halo', { color: w.rtDynColor, size: w.rtDynMax, pulse: w.rtDynRate, pulseMin: w.rtDynMin / Math.max(1e-3, w.rtDynMax), opacity: w.rtDynOp, offset: g('haloOffset', 0.3) });
     add('travel', 'ribbon', { tail: g('ribTail', 0.2), width: g('ribWidth', 0.5), taper: g('ribTaper', 0.3), opacity: g('ribOpacity', 0.24), curve: g('ribCurve', 1.2), maxLen: g('ribL', 10), fade: g('ribFade', 8),
       color: hexMix(halo, '#ffffff', 0.5) });
+
+    add('travel', 'smokelight', { color: halo, radius: lightRadius });
 
     // Contact: smoke, flash disc with the quick impact light, the projectile's own contact flash, heating, hole
     if (g('contactCount', 0) > 0) {

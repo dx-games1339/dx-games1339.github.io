@@ -9,7 +9,7 @@
    `sc` is the phases in which the setting does something (p l t c x); the editor shows it there, the check accepts it anywhere (Arena exports write every key).
    Smoke speed is in u/s. A smoke effect given as "× projectile speed" (an Arena file) is converted with that file's `v`.
 
-   STS.projectileFormat = { FORMAT, VERSION, PHASES, PROPERTIES, TYPES, MAX_EFFECTS, IGNORED,
+   STS.projectileFormat = { FORMAT, VERSION, PHASES, PROPERTIES, ASTEROID, TYPES, MAX_EFFECTS, IGNORED,
                             effect(type, phase, settings) -> a complete effect,
                             typesFor(phase), rowsFor(type, phase), editPhase(list, phase, op, i, arg) -> a new list,
                             validate(projectile) -> { ok, errors, ignored, value } }
@@ -32,7 +32,8 @@
     sR('taper', 'Emission over the duration', [['even', 'Even'], ['fade', 'Falling linearly to zero']], 'even', 'lcx'),
     nR('rate', smoke ? 'Puffs per second' : 'Particles per second', '/s', 0, 400, 1, 30, 'pt'),
     sR('dir', 'Direction', DIR_OPTS, 'shot'),
-    sR('motion', 'Motion', MOTION_OPTS, 'drag'),
+    sR('motion', 'Motion', smoke ? MOTION_OPTS.concat([['placed', 'Appear where free flight would end, then drift away from the start']]) : MOTION_OPTS, 'drag'),
+    ...(smoke ? [nR('drift', 'Placed motion: drift speed away from the start', 'u/s', 0, 40, 0.1, 3), nR('fadeIn', 'Fade-in when the puff appears (0 = the motion\u2019s usual)', 's', 0, 30, 0.05, 0)] : []),
     // Smoke speed is always a flat value in u/s (P7); particles also allow a multiple of the projectile speed.
     ...(smoke ? [nR('speed', 'Speed', 'u/s', 0.02, 2000, 0.01, 10)]
       : [sR('speedMode', 'Speed unit', [['abs', 'Absolute (u/s × κ)'], ['rel', '× projectile speed']], 'abs'), nR('speed', 'Speed (in the unit above)', '', 0.02, 300, 0.02, 10)]),
@@ -71,6 +72,9 @@
     nR('randDist', 'Random position along the ray (share of the puff spacing)', '', 0, 1, 0.05, 1, 'lcx'), nR('randSize', 'Random size (± fraction)', '', 0, 0.9, 0.05, 0.25, 'lcx'),
     nR('randLife', 'Random fade time (± fraction)', '', 0, 0.9, 0.05, 0.25, 'lcx'), nR('randDrift', 'Random drift speed (± fraction)', '', 0, 0.9, 0.05, 0.4, 'lcx'), nR('randPos', 'Start position scatter', 'u', 0, 5, 0.05, 0.3, 'lcx')];
   const TYPES = {
+    forcewave: { name: 'Force Wave (pushes asteroids away from the shooter)', ph: 'l', rows: [
+      nR('delay', 'Start delay', 's', 0, 30, 0.05, 0, 'l'), nR('radius', 'Radius (map units around the shooter)', 'u', 1, 500, 1, 45, 'l'),
+      nR('force', 'Force (about how far an asteroid is pushed)', '', 0, 500, 1, 75, 'l')] },
     particles: { name: 'Particle emitter', ph: 'plcxt', rows: PART_ROWS(false) },
     smoke: { name: 'Smoke emitter', ph: 'plcxt', rows: PART_ROWS(true) },
     multismoke: { name: 'Smoke multi-emitter (rays in a cone)', ph: 'lcx', rows: MS_ROWS },
@@ -84,10 +88,10 @@
       nR('capRef', 'Fit to the hull face: reference heat-spot size (0 = no limit)', 'u', 0, 12, 0.05, 0, 'x'),
       nR('pulse', 'Pulse rate (0 = steady)', '/s', 0, 10, 0.05, 0, 'pt'), nR('pulseMin', 'Smallest pulse size (× size)', '×', 0.05, 1, 0.05, 0.5, 'pt'),
       nR('tint', 'Mix with the shooter colour', '', 0, 1, 0.05, 0, 't'),
-      nR('light', 'Light flash intensity (0 = none)', '', 0, 6, 0.1, 0, 'lcx'), nR('lightSize', 'Light radius', 'u', 1, 100, 0.5, 20, 'lcx'),
-      nR('lightCurve', 'Light fade curve (higher = sharper; timed light only)', '', 0.3, 5, 0.1, 1.6, 'lcx'), cR('lightColor', 'Light colour', '#ffffff', 'lcx'),
-      sR('lightMode', 'Light fade', [['timed', 'Timed: fades out over the duration'], ['quick', 'Quick impact decay (the shared impact flash light)']], 'timed', 'lcx'),
-      nR('lightShift', 'Light position: extra offset from the halo (× κ)', 'u', -10, 10, 0.05, 0, 'lcx')] },
+      nR('light', 'Light flash intensity (0 = none)', '', 0, 6, 0.1, 0, 'cx'), nR('lightSize', 'Light radius', 'u', 1, 100, 0.5, 20, 'cx'),
+      nR('lightCurve', 'Light fade curve (higher = sharper; timed light only)', '', 0.3, 5, 0.1, 1.6, 'cx'), cR('lightColor', 'Light colour', '#ffffff', 'cx'),
+      sR('lightMode', 'Light fade', [['timed', 'Timed: fades out over the duration'], ['quick', 'Quick impact decay (the shared impact flash light)']], 'timed', 'cx'),
+      nR('lightShift', 'Light position: extra offset from the halo (× κ)', 'u', -10, 10, 0.05, 0, 'cx')] },
     laser: { name: 'Aiming laser (seeks, then settles on the target)', ph: 'p', retired: ['peak', 'halo', 'pulseTime'], rows: [
       nR('seek', 'Seek phase (s of the pre-launch length; the rest is aim adjustment)', 's', 0, 30, 0.1, 2.2, 'p'), nR('points', 'Points searched in the miss cone', '', 0, 12, 1, 5, 'p'),
       cR('color', 'Colour', '#ff2a2a', 'p'), nR('width', 'Ray width', 'u', 0.01, 2, 0.01, 0.25, 'p'), nR('opacity', 'Opacity', '', 0, 1, 0.001, 0.245, 'p'),
@@ -128,7 +132,7 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
     nR('opCurve', 'Opacity change curve', '', 0.2, 5, 0.1, 1.6), nR('tail', 'Fade-out after the expansion (used when the end opacity is above 0)', 's', 0, 10, 0.05, 0.2),
     nR('brightEnd', 'Brightness at the end (× start)', '×', 0, 5, 0.05, 1), cR('colorEnd', 'Colour at the end', '#8fd0ff'), nR('colorCurve', 'Colour change curve', '', 0.2, 5, 0.1, 1),
     nR('emit', 'Emission: soft glow around the ring', '', 0, 3, 0.05, 0), nR('hot', 'Emission: white-hot core', '', 0, 1, 0.05, 0),
-    nR('light', 'Light cast on surroundings (0 = none)', '', 0, 6, 0.1, 0), nR('lightSize', 'Light radius (× κ)', 'u', 1, 100, 0.5, 20)] },
+    nR('light', 'Light cast on surroundings (0 = none)', '', 0, 6, 0.1, 0, 'cx'), nR('lightSize', 'Light radius (× κ)', 'u', 1, 100, 0.5, 20, 'cx')] },
     lightning: { name: 'Lightning arcs (flickering)', ph: 'pt', rows: [
       nR('delay', 'Start delay', 's', 0, 30, 0.05, 0), nR('strands', 'Arcs per burst', '', 1, 12, 1, 5), nR('tendrils', 'Thin side tendrils per burst', '', 0, 16, 1, 5),
       nR('radius', 'Reach from the centre (× κ)', 'u', 0.1, 20, 0.05, 1.6), nR('width', 'Arc thickness (× κ)', 'u', 0.01, 3, 0.01, 0.16), nR('lumps', 'Uneven thickness (bright clumps)', '', 0, 1, 0.05, 0.7),
@@ -143,6 +147,21 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
       nR('life', 'Time to grow to max radius and fade out', 's', 0.5, 20, 0.1, 1.4, 'p'), nR('radius', 'Max radius', 'u', 1, 80, 0.5, 9, 'p'),
       nR('fade', 'Transparency curve (lower = visible until a larger radius)', '', 0.2, 4, 0.1, 0.7, 'p'), nR('strength', 'Distortion strength', '', 0, 1.5, 0.05, 0.3, 'p'),
       nR('accel', 'Growth acceleration (0 none, − fast at the start, + fast at the end)', '', -1, 1, 0.05, 0.3, 'p')] },
+    distortion: { name: 'Distortion sphere (static)', ph: 't', rows: [
+      nR('delay', 'Start delay', 's', 0, 30, 0.05, 0, 't'), nR('offset', 'Offset (× κ; toward the head)', 'u', -10, 10, 0.05, 0.5, 't'),
+      nR('radius', 'Radius', 'u', 0.5, 80, 0.5, 4, 't'), nR('strength', 'Distortion strength', '', 0, 1.5, 0.05, 0.3, 't'),
+      nR('softness', 'Edge softness (share of the radius over which the bending fades out; 0 = hard rim)', '', 0, 1, 0.05, 0, 't')] },
+    distwave: { name: 'Distortion sphere (expanding)', ph: 'ltcx', rows: [
+      nR('delay', 'Start delay', 's', 0, 30, 0.05, 0, 'ltcx'), nR('offset', 'Offset (× κ; toward the head, or along the shot / surface normal)', 'u', -10, 10, 0.05, 0.5, 'ltcx'),
+      nR('interval', 'Spawn interval (below the lifetime = nested spheres)', 's', 0.1, 10, 0.01, 0.37, 'ltcx'),
+      nR('count', 'Spheres, one per spawn interval', '', 1, 12, 1, 1, 'lcx'),
+      nR('life', 'Time to grow to max radius and fade out', 's', 0.1, 20, 0.1, 1.4, 'ltcx'), nR('radius', 'Max radius', 'u', 1, 80, 0.5, 9, 'ltcx'),
+      nR('fade', 'Transparency curve (lower = visible until a larger radius)', '', 0.2, 4, 0.1, 0.7, 'ltcx'), nR('strength', 'Distortion strength', '', 0, 1.5, 0.05, 0.3, 'ltcx'),
+      nR('accel', 'Growth acceleration (0 none, − fast at the start, + fast at the end)', '', -1, 1, 0.01, 0.33, 'ltcx'),
+      nR('softness', 'Edge softness (share of the radius over which the bending fades out; 0 = hard rim)', '', 0, 1, 0.05, 0, 'ltcx')] },
+    smokelight: { name: 'Smoke lighting (shader: brightens nearby smoke only)', ph: 'ltcx', rows: [
+      nR('delay', 'Start delay', 's', 0, 30, 0.05, 0, 'ltcx'), cR('color', 'Colour', '#ffffff', 'ltcx'), nR('intensity', 'Intensity', '', 0, 6, 0.1, 1, 'ltcx'),
+      nR('radius', 'Radius (× κ)', 'u', 0, 100, 0.5, 15, 'ltcx'), nR('flicker', 'Flicker depth', '', 0, 1, 0.05, 0.15, 'ltcx'), nR('rate', 'Flicker rate', 'Hz', 0, 60, 1, 12, 'ltcx')] },
     ribbon: { name: 'Ribbon trail', ph: 't', rows: [
       nR('tail', 'Head offset behind the nose', 'u', 0, 20, 0.1, 0.2, 't'), nR('width', 'Width', 'u', 0.05, 4, 0.01, 0.5, 't'), nR('taper', 'Tail width (fraction of head)', '', 0, 1, 0.05, 0.3, 't'),
       nR('opacity', 'Opacity', '', 0, 1, 0.01, 0.24, 't'), nR('curve', 'Fade curve', '', 0.3, 4, 0.1, 1.2, 't'), nR('maxLen', 'Max length (view widths)', '', 0.2, 10, 0.1, 10, 't'),
@@ -153,14 +172,19 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
     hole: { name: 'Glowing hole (ships only)', ph: 'cx', rows: [nR('delay', 'Start delay', 's', 0, 30, 0.05, 0, 'cx'), nR('size', 'Size (× normal)', '×', 0.2, 4, 0.05, 1, 'cx')] }
   };
 
+  // What the shot does to an asteroid it flies into. Looks only, as asteroids are drawn and not simulated. The frag settings are read for 'fragment'.
+  const ASTEROID = [
+    sR('asteroidImpact', 'Asteroid impact', [['none', 'None'], ['contact', 'Contact and exit'], ['disintegrate', 'Disintegrate'], ['fragment', 'Fragmentation']], 'contact'),
+    sR('fragToward', 'Fragments fly', [['target', 'Towards the target'], ['back', 'Back towards the shooter']], 'target'),
+    nR('fragAngle', 'Fragment angle (most they stray from the flight line)', '\u00b0', 0, 90, 1, 30),
+    nR('fragForce', 'Fragment force (about how far a fragment flies)', '', 0, 500, 1, 67),
+    nR('fragRandom', 'Force randomization (\u00b1 share of the force)', '%', 0, 100, 1, 50)];
   const PHASES = [{ key: 'pre', letter: 'p', name: 'Pre-launch' }, { key: 'launch', letter: 'l', name: 'Launch' }, { key: 'travel', letter: 't', name: 'Projectile travel' },
     { key: 'contact', letter: 'c', name: 'Contact' }, { key: 'exit', letter: 'x', name: 'Exit' }];
   // The fixed properties. `power` is the visual strength used by the shield reactions; `preLead` is how long before the shot the pre-launch phase starts, and how long it lasts.
   const PROPERTIES = [
     nR('coreRadius', 'Core radius', 'u', 0.005, 3, 0.001, 0.06), nR('coreLen', 'Core length', 'u', 0.01, 30, 0.01, 0.6), cR('core', 'Core colour', '#ffffff'),
-    nR('power', 'Visual strength', '', 0, 20, 0.1, 1), nR('plLight', 'Light intensity', '', 0, 6, 0.1, 1), nR('plRadius', 'Light radius', 'u', 0, 100, 0.5, 12),
-    cR('plColor', 'Light colour', '#ffffff'), nR('plFlicker', 'Light flicker depth', '', 0, 1, 0.05, 0.15), nR('plFlickerRate', 'Light flicker rate', 'Hz', 0, 60, 1, 12),
-    nR('preLead', 'Start before the shot', 's', 0, 60, 0.1, 1),
+    nR('power', 'Visual strength', '', 0, 20, 0.1, 1), nR('preLead', 'Start before the shot', 's', 0, 60, 0.1, 1),
     // The flight as it is seen. The simulation's hit time comes from the weapon alone.
     nR('speed', 'Flight speed (visual; the hit time of the game comes from the weapon)', 'u/s', 5, 3000, 5, 500),
     nR('speedMin', 'Min flight speed (0 = none)', 'u/s', 0, 3000, 5, 0), nR('speedMax', 'Max flight speed (0 = none)', 'u/s', 0, 3000, 5, 0),
@@ -172,6 +196,7 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
   // and the small-asteroid profile (asteroid effects are read from the phases).
   const IGNORED = ['cd', 'volley', 'band', 'hit', 'missRays', 'missSpread', 'ast'];
 
+  const OLD_LIGHT = { plLight: 'intensity', plRadius: 'radius', plColor: 'color', plFlicker: 'flicker', plFlickerRate: 'rate' };
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
   const show = v => typeof v === 'string' ? '"' + v.slice(0, 40) + '"' : Array.isArray(v) ? 'a list' : String(v);
@@ -240,6 +265,12 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
       p = Object.assign({}, p);
       for (const [from, to] of Object.entries(ARENA)) if (own(p, from)) { p[to] = p[from]; delete p[from]; }
     }
+    // Saved and exported projectiles may still hold the old light properties.
+    let old = null;
+    if (Object.keys(OLD_LIGHT).some(k => own(p, k))) {
+      p = Object.assign({}, p); old = {};
+      for (const [k, to] of Object.entries(OLD_LIGHT)) if (own(p, k)) { old[to] = p[k]; delete p[k]; }
+    }
     if (p.beam) { errors.push('beams are not built from phases and are not supported'); return done(null); }
     if (p.format !== undefined && p.format !== FORMAT) errors.push('format: expected "' + FORMAT + '", got ' + show(p.format));
     if (p.version !== undefined && p.version !== VERSION) errors.push('version: this game reads version ' + VERSION + ', got ' + show(p.version));
@@ -248,11 +279,11 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
 
     for (const k of Object.keys(p)) {
       if (IGNORED.includes(k)) ignored.push(k);
-      else if (!['format', 'version', 'id', 'name', 'phases'].includes(k) && !PROPERTIES.some(r => r.key === k)) errors.push(k + ': unknown property');
+      else if (!['format', 'version', 'id', 'name', 'phases'].includes(k) && !PROPERTIES.concat(ASTEROID).some(r => r.key === k)) errors.push(k + ': unknown property');
     }
     const value = { format: FORMAT, version: VERSION, id: p.id, name: p.name };
-    for (const row of PROPERTIES) value[row.key] = row.def;
-    fill(PROPERTIES, p, '', errors, value);
+    for (const row of PROPERTIES.concat(ASTEROID)) value[row.key] = row.def;
+    fill(PROPERTIES.concat(ASTEROID), p, '', errors, value);
 
     value.phases = {};
     if (!isObject(p.phases)) errors.push('phases: missing');
@@ -263,6 +294,11 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
       if (!Array.isArray(list)) { errors.push(path + ': expected a list'); continue; }
       if (list.length > MAX_EFFECTS) { errors.push(path + ': ' + list.length + ' effects, the limit is ' + MAX_EFFECTS); continue; }
       value.phases[phase.key] = list.map((e, i) => checkEffect(e, phase, path + '[' + i + ']', errors, smokeV));
+    }
+    const travel = value.phases.travel;
+    if (old && old.intensity !== 0 && p.id !== 'small_cannon' && travel && travel.length < MAX_EFFECTS && !travel.some(e => e && e.type === 'smokelight')) {
+      const halo = travel.find(e => e && e.type === 'halo');
+      travel.push(checkEffect(Object.assign({ type: 'smokelight', color: halo ? halo.color : old.color || '#ffffff' }, old, halo ? { color: halo.color } : null), PHASES[2], 'light', errors));
     }
     return done(value);
   }
@@ -289,5 +325,5 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
     return out;
   }
 
-  STS.projectileFormat = Object.freeze({ FORMAT, VERSION, PHASES, PROPERTIES, TYPES, MAX_EFFECTS, IGNORED, effect, validate, typesFor, rowsFor, editPhase });
+  STS.projectileFormat = Object.freeze({ FORMAT, VERSION, PHASES, PROPERTIES, ASTEROID, TYPES, MAX_EFFECTS, IGNORED, effect, validate, typesFor, rowsFor, editPhase });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

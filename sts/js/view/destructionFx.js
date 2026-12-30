@@ -310,14 +310,14 @@ void main() {
     }
     const lensPass = kit.lensPass || null, _lc = new V3();
     let lensLive = false;
-    function lensSlot(i, center, R, k, strength, fadePow) {
+    function lensSlot(i, center, R, k, strength, fadePow, softness) {
       const D_ = camera.position.distanceTo(center); _lc.copy(center).project(camera);
       const str = M.lensStrength(k, strength, D_, R, _lc.z < 1, fadePow);
       if (!lensPass) { const shell = lensShell(i); shell.position.copy(center); shell.visible = true; shell.scale.setScalar(R); shell.material.uniforms.uA.value = 0.5 * Math.pow(1 - k, fadePow || 1.6) * strength; return false; }
       const u = lensPass.uniforms, ang = Math.asin(Math.min(0.995, R / Math.max(D_, 1e-3)));
       u.uC.value[i].set(_lc.x * 0.5 + 0.5, _lc.y * 0.5 + 0.5);
       u.uR.value[i] = Math.tan(ang) * camera.projectionMatrix.elements[5] * 0.5;           // in screen heights
-      u.uK.value[i] = str;
+      u.uK.value[i] = str; u.uS.value[i] = softness || 0;           // every slot is written: blasts keep a hard rim
       return true;
     }
     function updateLens() {
@@ -332,7 +332,7 @@ void main() {
       }
       for (const w of kit.waves ? kit.waves.list() : []) {                                   // the charging weapons' heat waves
         if (slot >= LENS_MAX) break;
-        if (lensSlot(slot++, w.center, w.R, w.k, w.strength, w.fade)) any = true;
+        if (lensSlot(slot++, w.center, w.R, w.k, w.strength, w.fade, w.softness)) any = true;
       }
       if (u) { u.uAspect.value = camera.aspect; u.uCount.value = slot; lensPass.enabled = any; }
       lensLive = any && !!u;
@@ -735,7 +735,7 @@ void main() {
       scene.remove(eventLight);
       for (const o of owned) o.dispose();
     }
-    return { wreckCounter, vanishRock, queued, condition, explode, reactorHit, step, reset, forget, lensActive, stats, dispose };
+    return { wreckCounter, vanishRock, queued, condition, explode, reactorHit, step, reset, forget, lensActive, updateLens, stats, dispose };
   }
 
   STS.view.createDestructionFx = createDestructionFx;

@@ -182,11 +182,11 @@
     // ---- the fixed properties: one line per row of the format
     const controls = FORMAT.PROPERTIES.filter(r => r.key !== 'preLead').map(r => Object.assign({ key: r.key }, row(r, 'proj-p-' + r.key, () => P.get(chosen.projectile)[r.key], value => change(r.key, value))));
     const group = (title, has) => [h('h3', null, title), controls.filter(c => has(c.key)).map(c => c.el)];
-    const isCore = key => key.startsWith('core'), isLight = key => key.startsWith('pl');
+    const isCore = key => key.startsWith('core');
     const isFlight = key => ['speed', 'speedMin', 'speedMax', 'kOverride', 'kMax'].includes(key);
     const properties = h('details', { class: 'proj-section', ontoggle: () => { chosen.properties = properties.open; } },
       h('summary', null, h('span', { class: 'proj-name' }, 'Properties')),
-      h('div', { class: 'proj-rows' }, [group('Core', isCore), group('Light', isLight), group('Scaling and speed limits', isFlight), group('Other', key => !isCore(key) && !isLight(key) && !isFlight(key))].flat(Infinity)));
+      h('div', { class: 'proj-rows' }, [group('Core', isCore), group('Scaling and speed limits', isFlight), group('Other', key => !isCore(key) && !isFlight(key))].flat(Infinity)));
     properties.open = chosen.properties;
     const phases = STS.ui.phaseEditor({ get: () => P.get(chosen.projectile), save: keep });
     /** Everything that belongs to the chosen projectile, after another one is picked or it is reset. */
@@ -322,6 +322,55 @@
     } });
     showList(); showProjectile();
     say(problems.join(' '));
+    // ---- asteroid fields of the preview (kept until reload)
+    const B = STS.blueprint;
+    chosen.fields = chosen.fields || STS.view.defaultPreviewFields();
+    const fieldBoxes = chosen.fields.map((o, i) => {
+      const name = 'Asteroid Field ' + (i + 1), el = h('details', { class: 'proj-section', open: i === 0 });
+      const change = apply => { apply(); draw(); if (stage) stage.setFields(chosen.fields); };
+      const num = (key, text, value, lo, hi, set) => {
+        const input = h('input', { type: 'number', class: 'proj-num', id: 'proj-f' + i + '-' + key, min: lo, max: hi, step: 'any', value,
+          onchange: () => { const n = parseFloat(input.value); if (Number.isFinite(n)) change(() => set(Math.max(lo, Math.min(hi, n)))); else draw(); } });
+        return line(text, input);
+      };
+      const set = (key, text, [lo, hi], ok) => num(key, text, o[key], lo, hi, v => { if (!ok || ok(v)) o[key] = v; else status.textContent = text + ': not possible with the other values.'; });
+      const tick = (key, text) => {
+        const box = h('input', { type: 'checkbox', id: 'proj-f' + i + '-' + key, onchange: () => change(() => { o[key] = box.checked; }) });
+        box.checked = o[key];
+        return h('label', { class: 'proj-check', for: box.id }, box, h('span', null, text));
+      };
+      function draw() {
+        const units = o.shape === 'square' ? o.size * o.size : Math.PI * o.size * o.size / 4, total = o.small + o.medium + o.large + o.extra;
+        const shape = h('select', { id: 'proj-f' + i + '-shape', onchange: () => change(() => { o.shape = shape.value; }) },
+          [['round', 'Round'], ['square', 'Square']].map(([v, t]) => h('option', { value: v }, t)));
+        shape.value = o.shape;
+        const ratios = [['Small', 'small'], ['Medium', 'medium'], ['Large', 'large'], ['Extra', 'extra']].map(([text, k]) => {
+          const share = Math.round(o[k] / total * 1000) / 10, commit = v => change(() => Object.assign(o, B.rebalance(o, k, v)));
+          const n = h('input', { type: 'number', min: 0, max: 100, step: 'any', value: share, 'aria-label': name + ': ' + text + ' share %', onchange: () => { if (n.value === '') draw(); else commit(Number(n.value)); } });
+          const bar = h('input', { type: 'range', min: 0, max: 100, step: 1, 'aria-label': name + ': ' + text + ' share bar', onchange: () => commit(Number(bar.value)) });
+          bar.value = share;
+          return h('div', { class: 'ctor-ratio' }, h('span', null, text), bar, n, h('span', null, '%'));
+        });
+        el.replaceChildren(h('summary', null, h('span', { class: 'proj-name' }, name)), h('div', { class: 'proj-rows' },
+          tick('enabled', 'Enabled'),
+          set('fromTarget', 'Distance from target', [-20000, 20000]),
+          line('Field shape', shape),
+          set('size', 'Size', B.MAP_LIMITS.size),
+          num('count', 'Asteroids', o.count, 0, 2000, v => { o.count = Math.round(v); }),
+          num('density', 'Rocks per 1000²', Math.round(o.count / units * 1e8) / 100, 0, Math.floor(2000 / units * 1e6), v => { o.count = Math.min(2000, Math.round(v * units / 1e6)); }),
+          set('level', 'Density plane (height)', B.MAP_LIMITS.level),
+          tick('returns', 'Asteroids return after ships push them'),
+          set('iceShare', 'Ice share (0 = all rock, 1 = all ice)', B.FIELD_LIMITS.iceShare),
+          set('h0', 'Lowest height', B.FIELD_LIMITS.h0, v => v <= o.h1),
+          set('h1', 'Highest height', B.FIELD_LIMITS.h1, v => v >= o.h0),
+          set('highPct', 'Extra-high spawn chance %', B.FIELD_LIMITS.highPct),
+          set('bigHigh', 'Large / Extra high spawn chance %', B.FIELD_LIMITS.bigHigh),
+          h('span', null, 'Size ratio'), ratios,
+          h('button', { type: 'button', class: 'btn btn-sm', onclick: () => { if (stage) stage.resetRocks(); } }, 'Reset asteroids (all fields)')));
+      }
+      draw();
+      return el;
+    });
     const panels = {
       projectile: [
         line('Projectile', wide(projectileSelect)), actions, line('Name', wide(nameInput)),
@@ -337,7 +386,8 @@
         h('h2', null, 'K scaling', info('K scaling', K_NOTE)),
         kRows.map(c => c.el),
         h('h2', null, 'Weapon stats', info('weapon stats', WEAPON_NOTE)),
-        line('Fire as', weaponSelect), statRows.map(c => c.el)]
+        line('Fire as', weaponSelect), statRows.map(c => c.el),
+        h('h2', null, 'Asteroid fields'), fieldBoxes]
     };
     every.classList.add('proj-num');
     const bar = h('div', { class: 'proj-bar' }, h('div', { class: 'proj-actions' }, fire, exportButton), status, saved);
@@ -362,7 +412,7 @@
     body.append(h('div', { class: 'proj-tab' }, box,
       h('aside', { class: 'proj-panel', 'aria-label': 'Preview settings' }, bar, h('div', { class: 'proj-tabs', role: 'tablist', 'aria-label': 'Settings' }, tabs), pages)));
     try {
-      stage = STS.view.createProjectileStage(box, { shoulder: chosen.shoulder, columns: chosen.columns });
+      stage = STS.view.createProjectileStage(box, { shoulder: chosen.shoulder, columns: chosen.columns, fields: chosen.fields });
       stage.setPlayback({ speed: Number(chosen.speed) });
       stage.setBloom(chosen.bloom);
       stage.setK(chosen.k);

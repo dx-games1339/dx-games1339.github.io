@@ -41,10 +41,9 @@
   }
   /** Enemy artillery: similar range, and not too expensive. Caution 0 ignores the cost. */
   function rival(ctx, e) {
-    const w = mainWeapon(ctx), caution = ctx.me.config.caution;
-    const c = caution;
+    const w = mainWeapon(ctx);
     return !!w && e.weaponMaxRange >= w.maxRange * set(ctx, 'rivalRangeFraction') &&
-      e.cost * c <= ctx.craft.cost * set(ctx, 'rivalCostRatio');
+      e.cost * cautionOf(ctx) <= ctx.craft.cost * set(ctx, 'rivalCostRatio');
   }
   const cautionOf = ctx => ctx.me.mind.settings.caution;
   const costShare = ctx => {

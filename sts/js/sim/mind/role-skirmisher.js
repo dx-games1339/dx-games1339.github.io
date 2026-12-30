@@ -19,15 +19,11 @@
   const taskRange = craft => !hasStandoff(craft) ? craft.mind.settings.preferredRange
     : hasFireRange(craft) ? shareOfRange(craft, 'fireRangeFraction') : standoffOf(craft);
 
-  /** Hold long range: keep the role's share of the longest maximum range among the mounted weapons from the nearest enemy inside the
-      evaluation radius. A craft without a weapon takes the share of its preferred range. */
+  /** Hold long range: keep the role's share of the longest maximum range among the mounted weapons from the enemy inside the
+      evaluation radius that the task's candidate factors score highest. A craft without a weapon takes the share of its preferred range. */
   function planKeepDistance(task, ctx, world) {
     const distance = standoffOf(world.byId.get(ctx.craft.id));
-    const items = ctx.enemies.map(e => {
-      const value = -dist(ctx.craft.pos, e.pos);
-      return { id: e.id, pos: e.pos.slice(), score: value, lines: [{ id: 'distance', label: 'Distance (the nearest is picked)', value, why: { kind: 'fixed' } }] };
-    });
-    const best = items.reduce((a, b) => (!a || b.score > a.score ? b : a), null);
+    const { items, best } = mind.scoreChoices(task.action.candidateFactors, ctx, ctx.enemies, mind.data().actionOwners[task.id] || task.id);
     return { kind: 'candidates', items, bestId: best && best.id, score: best ? best.score : 0, instant: false, vetoed: !best,
       payload: best ? { kind: 'keepDistance', targetId: best.id, distance } : null };
   }

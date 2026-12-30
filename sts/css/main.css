@@ -904,6 +904,7 @@ body:has(.screen.battle) { overflow: hidden; overscroll-behavior: none; }       
 .proj-page h2 { padding-top: 6px; border-top: 1px solid var(--line); font-size: 13px; }
 .proj-page h3 { color: var(--dim); }
 .proj-row { display: grid; grid-template-columns: minmax(0, 1fr) 100px 60px; align-items: center; gap: 6px; min-height: 22px; }
+.proj-row[hidden] { display: none; }
 .proj-row > :first-child { color: var(--dim); font-size: 12px; min-width: 0; }
 .proj-row > .proj-wide { grid-column: 2 / -1; }
 .proj-row > input[type="number"]:nth-child(2), .proj-row > input[type="checkbox"], .proj-row > input[type="color"] { grid-column: 2; justify-self: start; }

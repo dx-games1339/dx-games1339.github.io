@@ -160,7 +160,23 @@
       return { el, show(fresh) { if (fresh) open = new Set(); draw(); } };
     }
 
-    const sections = F.PHASES.map(section);
+    /** Below the phases: what the shot does to an asteroid. The fragment settings show only when it breaks them. */
+    function impactSection() {
+      const set = (key, value) => { const p = get(); p[key] = value; if (save(p)) show(); };
+      const rows = F.ASTEROID.map(r => Object.assign({ key: r.key }, row(r, 'proj-a-' + r.key, () => get()[r.key], value => set(r.key, value))));
+      const show = () => {
+        const fragment = get().asteroidImpact === 'fragment';
+        rows.forEach(c => { c.show(); c.el.hidden = c.key !== 'asteroidImpact' && !fragment; });
+      };
+      const el = h('details', { class: 'proj-section', 'data-phase': 'asteroid', ontoggle: () => { phaseOpen.asteroid = el.open; } },
+        h('summary', null, h('span', { class: 'proj-name' }, 'Asteroid impact'),
+          info('Asteroid impact', () => 'What the shot does to an asteroid it flies into. It changes the picture only, never a hit or damage. The shot itself flies on.')),
+        h('div', { class: 'proj-rows' }, rows.map(c => c.el)));
+      el.open = !!phaseOpen.asteroid;
+      return { el, show };
+    }
+
+    const sections = F.PHASES.map(section).concat(impactSection());
     return { el: h('div', { class: 'proj-phases' }, sections.map(s => s.el)), show(fresh) { sections.forEach(s => s.show(fresh)); } };
   };
 })();

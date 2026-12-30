@@ -67,9 +67,9 @@
     c2_medium_cannon: { vRef: 275, id: 'c2_medium_cannon', type: 'weapon', zone: 'any', name: 'C2 Medium Cannon', slots: 1, cost: 80, look: 'medium_cannon',
       impact: 560, aimTime: 20, aimVariation: 0.25, cooldown: 50, chargeTime: 0, chargeRate: 0, preferredRange: 350, maxRange: 750, preferredVisibility: 8700, visibilityGain: 500, shotEnergy: 400, energyUpkeep: 0.2, speedBase: 200,
       missRays: 19, missSpread: 8 },
-    c2_large_cannon: { vRef: 275, id: 'c2_large_cannon', type: 'weapon', zone: 'any', name: 'C2 Large Cannon', slots: 1, cost: 120, look: 'medium_cannon',
-      impact: 1100, aimTime: 25, aimVariation: 0.25, cooldown: 90, chargeTime: 0, chargeRate: 0, preferredRange: 500, maxRange: 900, preferredVisibility: 10000, visibilityGain: 1000, shotEnergy: 900, energyUpkeep: 0.2, speedBase: 200,
-      missRays: 19, missSpread: 8 }
+    c2_large_cannon: { vRef: 275, id: 'c2_large_cannon', type: 'weapon', zone: 'any', name: 'C2 Large Cannon', slots: 1, cost: 250, look: 'c3_artillery',
+      impact: 700, aimTime: 32, aimVariation: 0.25, cooldown: 90, chargeTime: 4, chargeRate: 0, preferredRange: 500, maxRange: 1900, preferredVisibility: 11000, visibilityGain: 3500, shotEnergy: 900, energyUpkeep: 0.2, speedBase: 500,
+      missRays: 19, missSpread: 7 }
   };
 
   const shields = {
@@ -335,7 +335,10 @@
       ice: { bright: 0.7, glow: 0.16, reflect: 1 },
       heat: { glow: '#ff6a10', flash: '#ffd84a', haloLo: '#b01204', haloHi: '#ff2a0a', shot: { peak: 1.6, rise: 0.12, fade: 40 }, blast: { peak: 1.8, rise: 0.4, fade: 40 } },
       push: { speedMul: 7.5, maxMul: 10, delay: 3, rate: 0.35, minSpd: 0.3, side: 40, climb: 35 },
-      blast: { speed: 0.4, edge: 0.3, time: 15 }
+      blast: { speed: 0.4, edge: 0.3, time: 15 },
+      // Fragmentation (a projectile's asteroidImpact): min..max pieces, their sizes 1 +- sizeRand apart, `volume` x the broken rock's volume in all;
+      // they stop after `stop` s, cool from white to the plain rock in `cool` s and tumble at spin[0]..spin[1] rad/s. pushTime: a Force Wave's push, s.
+      fragments: { min: 3, max: 8, sizeRand: 0.65, volume: 1.5, stop: 3, cool: 20, spin: [0.6, 2.5], pushTime: 2 }
     },
     beacon: 0.035, labelScale: [0.2, 0.03],                           // ring size and label size, as a share of the screen height
     axisLabels: 1000

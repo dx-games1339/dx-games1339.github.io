@@ -23,7 +23,7 @@
     const bad = (change, reason) => { const p = sample(); change(p); const r = F().validate(p);
       return (!r.ok && r.value === null && r.errors.some(e => e.includes(reason))) || 'ok=' + r.ok + ': ' + r.errors.join('; '); };
 
-    t('the effect types of the cannons are defined', () => Object.keys(F().TYPES).sort().join() === 'accpart,accum,halo,heat,hole,laser,lens,lightning,multismoke,particles,rays,ribbon,ring,smoke' || Object.keys(F().TYPES).join());
+    t('the effect types of the cannons are defined', () => Object.keys(F().TYPES).sort().join() === 'accpart,accum,distortion,distwave,forcewave,halo,heat,hole,laser,lens,lightning,multismoke,particles,rays,ribbon,ring,smoke,smokelight' || Object.keys(F().TYPES).join());
     t('every default is within its own limits, in every phase the effect may be used in', () => {
       const out = [];
       for (const [type, T] of Object.entries(F().TYPES)) for (const phase of F().PHASES) {
@@ -40,7 +40,7 @@
     });
     t('missing settings and phases are filled in, and the given object is not changed', () => {
       const p = sample(), before = JSON.stringify(p), v = F().validate(p).value;
-      return (v.phases.pre.length === 0 && v.plRadius === 12 && v.phases.launch[0].opacity === 0.6 && v.phases.launch[0].size === 2 && JSON.stringify(p) === before) || JSON.stringify(v);
+      return (v.phases.pre.length === 0 && v.phases.launch[0].opacity === 0.6 && v.phases.launch[0].size === 2 && JSON.stringify(p) === before) || JSON.stringify(v);
     });
     t('the default direction of an emitter follows its phase', () => {
       const d = k => F().effect('smoke', k).dir;
@@ -83,7 +83,7 @@
     const types = (p, k) => p.phases[k].map(e => e.type).join();
     t('an old projectile without optional settings converts to a valid one, and is not changed', () => {
       const w = flat(), before = JSON.stringify(w), r = F().validate(L().convert(w, 'old', 'Old'));
-      return (r.ok && !r.ignored.length && r.value.plRadius === 10 && r.value.plColor === '#204060' && r.value.vRef === undefined && JSON.stringify(w) === before) || r.errors.join('; ');
+      return (r.ok && !r.ignored.length && r.value.phases.travel.some(e => e.type === 'smokelight' && e.radius === 10 && e.color === '#204060') && r.value.vRef === undefined && JSON.stringify(w) === before) || r.errors.join('; ');
     });
     t('effects that are switched off are left out', () => {
       const p = L().convert(Object.assign(flat(), { muzzle: 0, lnSmokeCount: 0 }), 'old', 'Old');
@@ -114,15 +114,25 @@
     const lib = store => STS.projectileLibrary.create({ files: () => STS.projectileFiles, storage: () => store });
     const stored = (...list) => JSON.stringify({ format: 'sts-projectiles', version: 1, projectiles: list });
     const ids = l => l.list().map(x => x.id).join();
-    t('the standard projectiles come from the library', () => (ids(STS.projectiles) === 'hydra,large_cannon,medium_cannon,riptide,small_cannon' && STS.projectiles.get('small_cannon').name === 'Small Cannon') || ids(STS.projectiles));
+    t('the standard projectiles come from the library', () => (ids(STS.projectiles) === 'c3_artillery,hydra,large_cannon,medium_cannon,riptide,small_cannon' && STS.projectiles.get('small_cannon').name === 'Small Cannon') || ids(STS.projectiles));
+    t('asteroid impact: C3 artillery breaks rocks into fragments, every other projectile gets contact and exit; the weapon and the Force Wave are its defaults', () => {
+      const list = STS.projectiles.list().map(x => STS.projectiles.get(x.id)), c3 = list.find(p => p.id === 'c3_artillery');
+      const wave = c3.phases.launch.find(e => e.type === 'forcewave');
+      return (list.every(p => p.asteroidImpact === (p.id === 'c3_artillery' ? 'fragment' : 'contact')) && c3.fragAngle === 30 && c3.fragForce === 67 && c3.fragRandom === 50
+        && c3.fragToward === 'target' && wave && wave.radius === 45 && wave.force === 75 && STS.data.weapons.c2_large_cannon.look === 'c3_artillery') || JSON.stringify([c3.asteroidImpact, wave]);
+    });
+    t('asteroid impact: an unknown kind or a number outside its limits is refused, and a Force Wave is launch only', () => {
+      const bad = change => { const p = STS.projectiles.get('c3_artillery'); change(p); return !STS.projectileFormat.validate(p).ok; };
+      return bad(p => { p.asteroidImpact = 'melt'; }) && bad(p => { p.fragAngle = 91; }) && bad(p => { p.phases.exit.push({ type: 'forcewave' }); });
+    });
     t('a saved projectile is there for a library loaded later from the same storage', () => {
       const store = memory(), r = lib(store).save(sample()), after = lib(store);
-      return (r.ok && ids(after) === 'hydra,large_cannon,medium_cannon,riptide,small_cannon,test_shot' && after.get('test_shot').name === 'Test shot') || r.errors.join('; ') || ids(after);
+      return (r.ok && ids(after) === 'c3_artillery,hydra,large_cannon,medium_cannon,riptide,small_cannon,test_shot' && after.get('test_shot').name === 'Test shot') || r.errors.join('; ') || ids(after);
     });
     t('Riptide and Hydra are standard projectiles with their Arena effects', () => {
       const got = ['riptide', 'hydra'].map(id => { const p = STS.projectiles.get(id);
         return [p.preLead, p.speed, p.speedMin, p.speedMax].concat(['pre', 'launch', 'travel', 'contact', 'exit'].map(k => p.phases[k].map(e => e.type).join())).join(';'); });
-      const hit = ';halo,halo,ribbon;smoke,halo,halo,heat,hole;particles,particles,halo,smoke,heat,hole';
+      const hit = ';halo,halo,ribbon,smokelight;smoke,halo,halo,heat,hole;particles,particles,halo,smoke,heat,hole';
       return (got[0] === '11;855;200;900;accum,halo,halo,lens;halo,halo,particles,particles,smoke' + hit &&
         got[1] === '11;855;200;900;accum,accpart,accpart,lightning;ring,ring,ring,ring,rays,smoke,rays' + hit) || got.join(' | ');
     });
@@ -130,16 +140,16 @@
     t('a tuned standard projectile replaces the standard one, and removing it resets it', () => {
       const l = lib(memory()), p = l.get('small_cannon'); p.coreLen = 2; l.save(p);
       const tuned = l.get('small_cannon').coreLen, listed = l.list().length, r = l.remove('small_cannon');
-      return (tuned === 2 && listed === 5 && r.ok && l.get('small_cannon').coreLen === 0.9) || tuned + ' ' + listed + ' ' + r.errors.join();
+      return (tuned === 2 && listed === 6 && r.ok && l.get('small_cannon').coreLen === 0.9) || tuned + ' ' + listed + ' ' + r.errors.join();
     });
     t('a stored projectile that fails the check is skipped, named and kept', () => {
       const store = memory(stored({ id: 'broken_one' }, sample())), l = lib(store), before = ids(l), why = l.problems().join();
       l.save(Object.assign(sample(), { id: 'second' }));
-      return (before === 'hydra,large_cannon,medium_cannon,riptide,small_cannon,test_shot' && why.includes('broken_one') && store.text.includes('broken_one')) || before + ' | ' + why;
+      return (before === 'c3_artillery,hydra,large_cannon,medium_cannon,riptide,small_cannon,test_shot' && why.includes('broken_one') && store.text.includes('broken_one')) || before + ' | ' + why;
     });
     t('storage that cannot be read as a list is not written over', () => {
       const store = memory('{not json'), l = lib(store), r = l.save(sample());
-      return (!r.ok && store.text === '{not json' && l.problems().length === 1 && ids(l) === 'hydra,large_cannon,medium_cannon,riptide,small_cannon') || store.text;
+      return (!r.ok && store.text === '{not json' && l.problems().length === 1 && ids(l) === 'c3_artillery,hydra,large_cannon,medium_cannon,riptide,small_cannon') || store.text;
     });
     t('a save the browser refuses says so', () => {
       const r = lib({ getItem: () => null, setItem() { throw new Error('quota'); } }).save(sample());
@@ -147,7 +157,7 @@
     });
     t('blocked storage leaves the standard projectiles', () => {
       const l = STS.projectileLibrary.create({ files: () => STS.projectileFiles, storage: () => { throw new Error('blocked'); } });
-      return (ids(l) === 'hydra,large_cannon,medium_cannon,riptide,small_cannon' && !l.save(sample()).ok) || ids(l);
+      return (ids(l) === 'c3_artillery,hydra,large_cannon,medium_cannon,riptide,small_cannon' && !l.save(sample()).ok) || ids(l);
     });
 
     g('Managing projectiles');
@@ -172,7 +182,7 @@
     });
     t('renaming keeps the id', () => {
       const l = lib(memory()), id = addTo(l, 'One'), p = l.get(id); p.name = 'Two'; l.save(p);
-      return (l.get(id).name === 'Two' && l.list().length === 6) || ids(l);
+      return (l.get(id).name === 'Two' && l.list().length === 7) || ids(l);
     });
     t('a standard projectile cannot be renamed', () => {
       const l = lib(memory()), p = l.get('small_cannon'); p.name = 'Mine'; l.save(p);
@@ -205,9 +215,9 @@
       return out.join('; ') || true;
     };
     const order = id => F().PHASES.map(f => types(file(id), f.key)).join(';');
-    t('both cannons have the same effects in the same order', () => ['small_cannon', 'medium_cannon'].every(id => order(id) === ';halo,halo,smoke;halo,ribbon;smoke,halo,heat,hole;particles,particles,halo,smoke,heat,hole') || order('small_cannon'));
+    t('both cannons have the same effects in the same order', () => ['small_cannon', 'medium_cannon'].every(id => order(id).replace(',smokelight', '') === ';halo,halo,smoke;halo,ribbon;smoke,halo,heat,hole;particles,particles,halo,smoke,heat,hole') || order('small_cannon'));
     t('small cannon: the converted numbers', () => holds('small_cannon', {
-      core: '#e4f0ff', coreRadius: 0.1, coreLen: 0.9, power: 2.3, plRadius: 15, preLead: 0,
+      core: '#e4f0ff', coreRadius: 0.1, coreLen: 0.9, power: 2.3, preLead: 0,
       'phases.launch.0.size': 1.1, 'phases.launch.0.color': '#b7c8fb', 'phases.launch.1.size': 7.6, 'phases.launch.1.light': 4.4, 'phases.launch.1.lightSize': 41, 'phases.launch.1.time': 0.25,
       'phases.launch.2.count': 75, 'phases.launch.2.speed': 299.75, 'phases.launch.2.speedMode': undefined, 'phases.launch.2.grow': 2.25, 'phases.launch.2.colRand': 0,
       'phases.travel.0.size': 3, 'phases.travel.0.color': '#4d9dff', 'phases.travel.1.color': '#a6ceff', 'phases.travel.1.fade': 5,
@@ -215,7 +225,7 @@
       'phases.exit.0.count': 70, 'phases.exit.0.speed': 6.82, 'phases.exit.0.fade': 2.208, 'phases.exit.1.speed': 21.7, 'phases.exit.2.size': 11.52,
       'phases.exit.3.count': 36, 'phases.exit.3.dur': 4, 'phases.exit.3.fade': 2.125, 'phases.exit.3.scatter': 0.35 }));
     t('medium cannon: the converted numbers', () => holds('medium_cannon', {
-      core: '#ffffff', coreRadius: 0.1, coreLen: 0.9, power: 2.3, plRadius: 15, preLead: 0,
+      core: '#ffffff', coreRadius: 0.1, coreLen: 0.9, power: 2.3, preLead: 0,
       'phases.launch.0.color': '#ffff00', 'phases.launch.1.size': 5.22, 'phases.launch.1.light': 2.8, 'phases.launch.1.lightSize': 11, 'phases.launch.1.time': 0.66,
       'phases.launch.2.count': 78, 'phases.launch.2.speed': 110, 'phases.launch.2.vt': 0.066, 'phases.launch.2.size': 6.15, 'phases.launch.2.color2': '#8c8c8c',
       'phases.travel.0.size': 4, 'phases.travel.0.color': '#94ff30', 'phases.travel.0.opacity': 0.75, 'phases.travel.1.color': '#caff98', 'phases.travel.1.fade': 6,
@@ -509,6 +519,45 @@
       const full = bolts.used(); list.forEach(a => a.stop());
       const empty = bolts.used(), ribbons = made; share = 0.5; list.forEach(a => a.step(o));
       return (full === 84 && empty === 0 && bolts.used() === 42 && made === ribbons) || [full, empty, bolts.used(), made, ribbons].join();
+    });
+    t('C3 Artillery\u2019s launch smoke is placed at once and only drifts', () => {
+      const l = STS.projectiles.get('c3_artillery').phases.launch, a = l.find(e => e.type === 'smoke'), b = l.find(e => e.type === 'multismoke');
+      return (a.motion === 'placed' && b.dur === 0 && b.fadeIn === 0) || JSON.stringify([a, b]);
+    });
+    t('expanding distortion spheres can be used at launch, contact and exit; the static one cannot', () => {
+      const ok = (phase, type) => F().validate({ id: 'a', name: 'A', phases: { [phase]: [{ type }] } }).ok;
+      return ['launch', 'travel', 'contact', 'exit'].every(p => ok(p, 'distwave')) && !ok('launch', 'distortion');
+    });
+    t('a held distortion sphere keeps its radius and follows the shot until dropped', () => {
+      const lens = V().createLensStore({ kat: () => 2, rmK: () => 1, quality: () => 1 }), owner = {};
+      class Pt extends Vec { clone() { return new Pt(this.x, this.y, this.z); } copy(v) { this.x = v.x; return this; } }
+      lens.spawn(F().effect('distortion', 'travel', { radius: 4, strength: 0.4 }), new Pt(1), owner, null, true);
+      lens.step(100); lens.follow(owner, new Pt(7)); lens.shade(owner, 0.5);
+      const s = lens.list()[0]; lens.drop(owner);
+      return (close(s.R, 8) && close(s.center.x, 7) && close(s.strength, 0.2) && s.k === 0 && lens.list().length === 0) || JSON.stringify(s);
+    });
+    t('preview asteroid fields: only field 1 is on, 550 rocks without ice, placed from the target', () => {
+      const f = V().defaultPreviewFields(), near = V().previewAreas(f, 800);
+      f[0].fromTarget = -300;
+      const behind = V().previewAreas(f, 800);
+      return (f.map(x => x.enabled).join() === 'true,false,false' && near.length === 1 && near[0].count === 550 && near[0].iceShare === 0 && near[0].x === 400 && behind[0].x === 1100) || JSON.stringify(near);
+    });
+    t('every standard projectile but the Small Cannon has smoke lighting in its halo colour', () => STS.projectiles.list().every(x => {
+      const travel = STS.projectiles.get(x.id).phases.travel, light = travel.find(e => e.type === 'smokelight');
+      if (x.id === 'c3_artillery') return !!light;   // its colour was chosen by the owner
+      return x.id === 'small_cannon' ? !light : !!light && light.color === travel.find(e => e.type === 'halo').color;
+    }));
+    t('old light properties become smoke lighting in the halo colour', () => {
+      const r = F().validate({ id: 'a', name: 'A', plLight: 2, plColor: '#111111', plRadius: 20, phases: { travel: [{ type: 'halo', color: '#ff0000' }] } });
+      const l = r.ok && r.value.phases.travel[1];
+      return (l && l.type === 'smokelight' && l.color === '#ff0000' && l.intensity === 2 && l.radius === 20) || r.errors.join('; ');
+    });
+    t('a distortion sphere hands its edge softness to the lens pass; other spheres keep a hard rim', () => {
+      const lens = V().createLensStore({ kat: () => 1, rmK: () => 1, quality: () => 1 });
+      class Pt extends Vec { clone() { return new Pt(this.x, this.y, this.z); } }
+      lens.spawn(F().effect('distortion', 'travel', { softness: 0.35 }), new Pt(), {}, null, true);
+      lens.spawn(F().effect('lens', 'pre'), new Pt(), {});
+      return lens.list().map(x => x.softness).join() === '0.35,0' || JSON.stringify(lens.list());
     });
     t('lens spheres grow to their radius, follow their charge until released, die after their life and are limited', () => {
       const lens = V().createLensStore({ kat: () => 2, rmK: () => 1, quality: () => 1 });

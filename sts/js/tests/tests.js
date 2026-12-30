@@ -2105,8 +2105,8 @@
 
     g('Demo (Launch Demo)');
     const demoB = () => STS.demo.createBattle();
-    t('the demo is the Demo Candidate 2 scenario: its 13 craft on its 4000 x 3000 map, marked as a demo, with nothing to go back to', () => { const b = demoB();
-      return (b.demo === true && !b.back && b.map.id === 'scenario:Open Space' && b.width === 4000 && b.height === 3000 && b.crafts.length === 13
+    t('the demo is the Demo Candidate3 scenario: every craft of it on its 4000 x 3000 map, marked as a demo, with nothing to go back to', () => { const b = demoB();
+      return (b.demo === true && !b.back && b.map.id === 'scenario:Open Space' && b.width === 4000 && b.height === 3000 && STS.demoScenario.name === 'Demo Candidate3'
         && b.crafts.length === STS.demoScenario.ships.length) || JSON.stringify([b.mapId, b.crafts.length]); });
     t('every launch is a new battle object with the same start', () => demoB() !== demoB() && JSON.stringify(demoB()) === JSON.stringify(demoB()));
     t('a demo world starts and runs for 5 minutes of simulated time without trouble', () => {
@@ -2117,6 +2117,7 @@
     g('Weapon groups');
     const GEAR = ['c1_medium_cannon', 'c1_battery', 'c1_medium_cannon', 'c1_cannon'];
     const grouped = groups => { const doc = JSON.parse(JSON.stringify(STS.demoScenario));
+      delete doc.ships[0].weaponGroups;
       Object.assign(doc.ships[0], { equipment: GEAR.slice() }, groups ? { weaponGroups: groups } : {}); return doc; };
     const groupShape = c => STS.mind.groupsOf(c).map(x => x.id + ':' + x.devices.length).join();
     const worldOf = groups => SIM.createWorld(STS.scenario.toBattle(grouped(groups)).battle, 1, { autonomy: false });

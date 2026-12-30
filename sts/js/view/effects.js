@@ -294,9 +294,12 @@ void main() {
       if (poolNormal.n > 0) {
         for (const f of flashes) { const s = f.light.intensity / 6; if (!f.on || s < 0.02) continue; lc.push([f.light.position.x, f.light.position.y, f.light.position.z, Math.max(2, f.light.distance || 30), f.light.color.r, f.light.color.g, f.light.color.b, Math.min(s, 4)]); }
         for (const v of projs) {
-          if (!v.active || v.dead || !(v.wp.plLight > 0)) continue;
-          const wp = v.wp, fl = wp.plFlicker > 0 ? 1 - wp.plFlicker * (0.5 - 0.5 * Math.sin(6.2832 * wp.plFlickerRate * now + v.plPh)) : 1;
-          _slc.set(wp.plColor); lc.push([v.pos.x, v.pos.y, v.pos.z, Math.max(1, wp.plRadius * v.k), _slc.r, _slc.g, _slc.b, wp.plLight * fl * v.alpha]);
+          if (!v.active || v.dead) continue;
+          for (const L of v.lights || []) {
+            if (!(L.intensity > 0) || now - v.t0 < L.delay) continue;
+            const fl = L.flicker > 0 ? 1 - L.flicker * (0.5 - 0.5 * Math.sin(6.2832 * L.rate * now + v.plPh)) : 1;
+            _slc.set(L.color); lc.push([v.pos.x, v.pos.y, v.pos.z, Math.max(1, L.radius * v.k), _slc.r, _slc.g, _slc.b, L.intensity * fl * v.alpha]);
+          }
         }
         if (lc.length > LIT_N) { lc.sort((a, b) => b[7] * b[3] - a[7] * a[3]); lc.length = LIT_N; }
       }
@@ -305,7 +308,8 @@ void main() {
     }
 
     const shapes = STS.view.createShapeFx({ T, scene, camera, soft, rayTex: () => dmg.rayTex, Kat, rndVec, rmK, quality: () => quality, flash: flashLight });
-    const phases = STS.view.createPhasePlayer({ shapes, T, spawn, rndVec, rmK, Kat, Kp, flash: flashLight, smoke, emit, smokeRand, smokeScale: SM.scale });
+    const phases = STS.view.createPhasePlayer({ shapes, T, spawn, rndVec, rmK, Kat, Kp, flash: flashLight, smoke, emit, smokeRand, smokeScale: SM.scale, smokePace: SM.speed,
+      lens: { spawn: (...a) => waves.spawn(...a) } });             // waves is made further down
 
     // ================================================================ smoke and bursts (reference 3646-3718, 3446-3454)
     const _srA = new T.Color(), _srB = new T.Color(), _srH = { h: 0, s: 0, l: 0 };
@@ -335,14 +339,14 @@ void main() {
     }
 
     /** Shot through a rock (environmentFx): the contact phase where it enters, the exit phase where it leaves. Points and normals in world space. */
-    function rockImpact(weaponType, E, nE, X, nX, dir, withContact, withExit, field) {
-      const wp = lookOf(weaponType), projectile = hitProjectile(weaponType);
+    function rockImpact(weaponType, E, nE, X, nX, dir, withContact, withExit, field, shot) {
+      const projectile = shot || hitProjectile(weaponType), wp = lookOf(weaponType, projectile);
       if (withContact && E) hullContactFx(E, nE, dir, projectile, wp, field);
       if (withExit && X) hullExitFx(X, nX, dir, projectile, wp, field, () => 0.5);        // a rock has no hull face: half size
     }
     /** What a rock's exit hole smokes with: size and colour of the projectile's first exit smoke. */
-    function rockSmoke(weaponType) {
-      const p = hitProjectile(weaponType), e = p && p.phases.exit.find(x => x.type === 'smoke');
+    function rockSmoke(weaponType, shot) {
+      const p = shot || hitProjectile(weaponType), e = p && p.phases.exit.find(x => x.type === 'smoke');
       return e ? { size: e.size, color: e.color } : { size: 1.5, color: '#8b7e71' };
     }
 
@@ -350,7 +354,7 @@ void main() {
     const coreGeo = own(new T.CylinderGeometry(1, 1, 1, 16, 1));
     const projs = [], byProj = new Map();                                     // pooled slots; projectile id -> slot
     const waves = STS.view.createLensStore({ kat: (p, wp) => Kat(p, wp), rmK, quality: () => quality });       // drawn by destructionFx.js with the blasts' lenses
-    const travelKit = { T, ribVert: look.ribVert, ribFinish: look.ribFinish, viewWidth: M.viewWidth, ribbon: cap => look.makeRibbon(cap),
+    const travelKit = { T, lens: waves, ribVert: look.ribVert, ribFinish: look.ribFinish, viewWidth: M.viewWidth, ribbon: cap => look.makeRibbon(cap),
       removeRibbon: rb => { rb.geo.dispose(); rb.mat.dispose(); look.root.remove(rb.mesh); },
       sprite() {
         const s = new T.Sprite(new T.SpriteMaterial({ map: soft, color: 0xffffff, transparent: true, blending: T.AdditiveBlending, depthWrite: false }));
@@ -419,10 +423,13 @@ void main() {
       const projectile = v.projectile, sh = v.shooter;
       v.core.visible = true;
       v.core.material.color.set(v.wp.core); v.travel.start(projectile ? projectile.phases.travel : [], sh.col);
+      v.lights = projectile ? projectile.phases.travel.filter(e => e.type === 'smokelight') : [];
       v.core.material.transparent = false; v.core.material.depthWrite = true;
       setAlpha(v, v.alpha);
       launchFx(v, projectile);
       travelFx(v, projectile, sh);
+      // the rocks learn of a hit's path only now, so that none breaks before the drawn shot gets to it (a miss: missPath)
+      if (v.hit && obstacles) obstacles.addShot({ id: v.id, start: v.S.clone(), dir: v.dir.clone(), len: v.len, t0: v.t0, flight: Math.max(1e-3, v.len / v.speed), type: v.type, projectile });
     }
     const maxRangeOf = type => Math.max((weaponOf(type) || {}).maxRange || 0, ctx.minRange || 0);
     /** The share of its full strength a shot is drawn with. The core is opaque until it fades, so that the halo lies over it as before. */
@@ -431,7 +438,7 @@ void main() {
       const core = v.core.material; core.opacity = alpha; core.transparent = alpha < 1; core.depthWrite = alpha >= 1;
     }
     /** What the travel effects of a shot are drawn from. */
-    const travelState = v => ({ pos: v.pos, core: v.core.position, dir: v.dir, k: v.k, distance: camera.position.distanceTo(v.kPt), alpha: v.alpha });
+    const travelState = v => ({ wp: v.wp, pos: v.pos, core: v.core.position, dir: v.dir, k: v.k, distance: camera.position.distanceTo(v.kPt), alpha: v.alpha });
     /** The end of a free flight: close the trail with a point of no strength exactly where the shot is gone, then end the shot. */
     function expireShot(v, dt) {
       v.pos.copy(v.S).addScaledVector(v.dir, v.flight.to - v.flown); setAlpha(v, 0);
@@ -462,14 +469,15 @@ void main() {
     /** Tell the rocks the path a missing bolt really flies, past its end point too, to where it has faded. */
     function missPath(v, type) {
       const len = v.flight.to - v.flown;
-      if (obstacles && len > 0) obstacles.addShot({ id: v.id, start: v.S.clone(), dir: v.dir.clone(), len, t0: v.t0, flight: Math.max(1e-3, len / v.speed), type });
+      if (obstacles && len > 0) obstacles.addShot({ id: v.id, start: v.S.clone(), dir: v.dir.clone(), len, t0: v.t0, flight: Math.max(1e-3, len / v.speed), type, projectile: v.projectile });
     }
     function launchFx(v, projectile) {                                        // muzzle: the launch phase of the shot's projectile (phaseFx.js)
       if (!projectile) return;
       const dir = v.dir.clone(), at = v.S.clone(), shooter = v.shooter;
       const from = shooter.group.position.clone(), moved = new V3();           // later effects ride on the launcher; a ship that is gone leaves them where it was last
       const pos = () => { if (ships.get(shooter.d.id) === shooter && !shooter.d.removed) moved.copy(shooter.group.position).sub(from); return at.clone().add(moved); };
-      phases.play(projectile.phases.launch, { dir, pos, speed: v.speed, wp: v.wp, owner: shooter });
+      const force = E => { if (obstacles) obstacles.forceWave(pos().sub(at).add(from).setY(HOVER + shooter.cy), E.radius, E.force); };     // round the shooter, not the muzzle
+      phases.play(projectile.phases.launch, { noLight: true, dir, pos, speed: v.speed, wp: v.wp, owner: shooter, force });
     }
     function travelFx(v, projectile, shooter) {                               // particles and smoke left along the way, until this shot ends or its slot is reused
       if (!projectile) return;
@@ -793,7 +801,7 @@ void main() {
     function passThrough(v) {
       v.through = true; v.flight = M.freeFlight(maxRangeOf(v.type), v.fadeShare, v.flown + v.len);
       const len = v.flight.to - v.flown - v.len;
-      if (obstacles && len > 0) obstacles.addShot({ id: v.id, start: v.E.clone(), dir: v.dir.clone(), len, t0: v.t1, flight: Math.max(1e-3, len / v.speed), type: v.type });
+      if (obstacles && len > 0) obstacles.addShot({ id: v.id, start: v.E.clone(), dir: v.dir.clone(), len, t0: v.t1, flight: Math.max(1e-3, len / v.speed), type: v.type, projectile: v.projectile });
     }
     function playHull(ev, fxd, v) {
       if (v && fxd.exit) passThrough(v);
@@ -869,6 +877,7 @@ void main() {
       for (let i = 0; i < n; i++) { poolNormal.advance(sub); poolAdd.advance(sub); }
       stepShields(dt); stepLights(dt); waves.step(dt); stepCharges(now); phases.step(dt); dmg.step(dt, now); dst.step(dt, now);
       for (const v of projs) { if (!v.active) continue; if (stepProjectile(v, now, dt) && v.dead) freeSlot(v); }
+      dst.updateLens();                                                      // again: the shots have moved their distortion spheres
       stepShields(0);                                                        // shows this frame's shield reactions with the shot that caused them
       poolNormal.pack(); poolAdd.pack(); updateSmokeLights(now);
     }
@@ -906,7 +915,8 @@ void main() {
     /** Share (0 to 1) of the particle pools that may be used. Particles already alive are kept; new ones are refused above the limit. Never below 200. */
     function setQuality(share) { quality = Math.max(0, Math.min(1, share)); }
     const flash = (pos, color, amt, distance, dur) => flashLight(pos, color, amt, distance, dur, 1, true);
-    return { holding, waiting, renderSmoke, smoke, emit, spawn, spawnDebris, flash, rockSmoke, rockDissolve: o => dst.vanishRock(o), event, frame, reset, stats, rockImpact, setQuality, dispose, forget: dst.forget, lensActive: dst.lensActive, kappa: (pos, particle, wp) => (particle ? Kp : Kat)(pos, wp), setObstacles: o => { obstacles = o; } };
+    const ribbons = { make: cap => look.makeRibbon(cap), vert: look.ribVert, finish: look.ribFinish, remove: travelKit.removeRibbon };     // for the fragments (asteroids.js)
+    return { ribbons, holding, waiting, renderSmoke, smoke, emit, spawn, spawnDebris, flash, rockSmoke, rockDissolve: o => dst.vanishRock(o), event, frame, reset, stats, rockImpact, setQuality, dispose, forget: dst.forget, lensActive: dst.lensActive, kappa: (pos, particle, wp) => (particle ? Kp : Kat)(pos, wp), setObstacles: o => { obstacles = o; } };
   }
 
   STS.view.createEffects = createEffects;

@@ -1,5 +1,6 @@
 /* Asteroid fields, made of cuboid rock and ice asteroids in four size classes, own sun light, edge light and halos (Settings), heat / halo / scorch on rock hits (ice disintegrates),
-   ships shoving rocks away (rubber band home), blast impulse, bloom disintegration. Visual only; rules are in sim/environment.js. Numbers: catalog view.asteroids.
+   ships shoving rocks away (rubber band home), blast impulse, bloom disintegration. What a shot does to a rock is the projectile's asteroidImpact setting:
+   nothing, contact and exit, disintegrate, or fragmentation into hot tumbling rocks that trail ribbons. A Force Wave at launch pushes rocks away. Visual only; rules are in sim/environment.js. Numbers: catalog view.asteroids.
    World axes: x = map x, y = height, z = -map y. */
 (function (root) {
   'use strict';
@@ -10,7 +11,8 @@
 
   function createAsteroids(ctx) {
     const T = ctx.T, V3 = T.Vector3, A = STS.data.view.asteroids, HOVER = ctx.hover, fx = ctx.fx, ships = ctx.ships, group = ctx.group;
-    const PUSH = A.push, BL = A.blast, HT = A.heat, ICE = A.ice;
+    const PUSH = A.push, BL = A.blast, HT = A.heat, ICE = A.ice, FR = A.fragments;
+    const M = STS.view.fxMath, D = STS.data.view.destruction;
     const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
     const rand = (a, b) => a + Math.random() * (b - a);
     const rndVec = () => new V3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize();
@@ -87,11 +89,11 @@
           gl_FragColor = vec4(uHaloC * a * vBack, 1.0);
         }`
     });
-    function patch(mat, heat, rim) {
+    function patch(mat, heat, rim, own) {       // own: uniforms of this material alone, over the shared ones
       rim = rim && rimOn;
       if (rim) mat.extensions = { derivatives: true };       // fwidth on WebGL 1
       mat.onBeforeCompile = sh => {
-        Object.assign(sh.uniforms, uniforms);
+        Object.assign(sh.uniforms, uniforms, own);
         const lights = T.ShaderChunk.lights_fragment_begin
           .replace('directionalLight = directionalLights[ i ];', 'directionalLight = directionalLights[ i ];\n directionalLight.direction = normalize( ( viewMatrix * vec4( uAstSunW, 0.0 ) ).xyz ); directionalLight.color = uAstSun;')
           .replace(/ambientLightColor/g, 'uAstAmb');
@@ -133,7 +135,7 @@
     }
 
     // ---- fields
-    let areas = [], fields = [], shots = [], queue = [], emitters = [], marks = [], ghosts = [], stamp = 0, clock = 0;
+    let bursts = [], areas = [], fields = [], shots = [], queue = [], emitters = [], marks = [], ghosts = [], stamp = 0, clock = 0;
     const last = new Map();                        // ship id -> last position, for its velocity
     const M4 = new T.Matrix4(), P = new V3();
     const setInst = a => { a.mesh.setMatrixAt(a.i, M4.compose(P.set(a.x + a.ox, a.y + a.oy, a.z + a.oz), a.q, a.dims)); a.mesh.instanceMatrix.needsUpdate = true; };
@@ -145,7 +147,7 @@
     function fill(area) {
       const seed = String(area.seed !== undefined ? area.seed : 1), rng = STS.mapdef.rng(area.seed !== undefined ? area.seed : 1), iceRng = STS.mapdef.rng(Number(seed) + 7919);
       const n = area.count !== undefined ? area.count : Math.round(Math.PI * area.r * area.r * A.density);
-      const f = { x: area.x, z: -area.y, r: area.r * (area.shape === 'square' ? Math.SQRT2 : 1), rocks: [], meshes: [], maxRb: 1, dispMax: 0, moving: new Set(), hot: new Set() };
+      const f = { x: area.x, z: -area.y, r: area.r * (area.shape === 'square' ? Math.SQRT2 : 1), rocks: [], meshes: [], mats: [], maxRb: 1, dispMax: 0, moving: new Set(), hot: new Set() };
       const opt = (k, d) => area[k] !== undefined ? area[k] : d;
       const h0 = opt('h0', A.h0), h1 = opt('h1', A.h1), highPct = opt('highPct', A.highPct), bigHigh = opt('bigHigh', A.bigHigh);
       f.returns = area.returns !== false;
@@ -200,8 +202,15 @@
       }
       return f;
     }
+    function dropField(f) {
+      for (const b of bursts.filter(b => b.f === f)) b.items.forEach(dropFragmentFx);
+      bursts = bursts.filter(b => b.f !== f);
+      for (const a of f.hot) killHalo(a);
+      for (const m of f.meshes) { group.remove(m); m.geometry.dispose(); m.dispose(); }
+      for (const m of f.mats) m.dispose();
+    }
     function clear() {
-      for (const f of fields) { for (const a of f.hot) killHalo(a); for (const m of f.meshes) { group.remove(m); m.geometry.dispose(); m.dispose(); } }
+      for (const f of fields) dropField(f);
       for (const d of marks) dropMark(d);
       for (const m of ghosts) { group.remove(m); m.geometry.dispose(); m.material.dispose(); }
       fields = []; shots = []; queue = []; emitters = []; marks = []; ghosts = []; last.clear(); clock = 0;
@@ -212,14 +221,14 @@
     function restoreField(id) {
       const i = areas.findIndex(a => a.id === id), f = fields[i];
       if (!f) return;
-      for (const a of f.hot) killHalo(a);
-      for (const m of f.meshes) { group.remove(m); m.geometry.dispose(); m.dispose(); }
+      dropField(f);
       fields[i] = fill(areas[i]);
     }
 
     // ---- heat, scorch
     function killHalo(a) { if (a.halo) { group.remove(a.halo); a.halo.material.dispose(); a.halo = null; } }
     function heat(a, H) {
+      if (a.frag) return;                                          // a fresh fragment is white-hot already
       a.h0 = a.heat; a.hT = 0; a.H = H; a.f.hot.add(a);
       if (!a.halo) { a.halo = new T.Sprite(new T.SpriteMaterial({ map: ctx.soft, transparent: true, blending: T.AdditiveBlending, depthWrite: false, opacity: 0 })); a.halo.renderOrder = 6; group.add(a.halo); }
     }
@@ -253,6 +262,102 @@
       d.black.visible = d.hot.visible = !(d.wait > 0); marks.push(d); placeMark(d); while (marks.length > 120) dropMark(marks.shift());
     }
 
+    // ---- fragmentation: a rock breaks into a few new ones, white-hot, that fly off trailing ribbons, stop and cool to the usual rock
+    const HOT = new T.Color(0xfff2dc), EMBER = new T.Color(0xff3a08), _wc = new T.Color(), _tc = new T.Color(), SPIN = new T.Quaternion();
+    const classOf = size => A.classes.reduce((key, c) => (size >= c.min ? c.key : key), A.classes[0].key);
+    function dropFragmentFx(it) {
+      const rb = fx && fx.ribbons;
+      if (it.halo) { group.remove(it.halo); it.halo.material.dispose(); it.halo = null; }
+      if (it.rb && rb) rb.remove(it.rb);
+      it.rb = null; it.a.frag = null;
+    }
+    /** Break rock a: hit by the shot s flying along s.dir with the settings of projectile P. */
+    function shatter(a, s, P) {
+      const f = a.f, n = FR.min + Math.floor(Math.random() * (FR.max - FR.min + 1));
+      const weights = Array.from({ length: n }, () => rand(1 - FR.sizeRand, 1 + FR.sizeRand)), sum = weights.reduce((t, w) => t + w, 0);
+      const volume = a.dims.x * a.dims.y * a.dims.z * FR.volume;
+      const centre = new V3(a.x + a.ox, a.y + a.oy, a.z + a.oz);
+      const axis = s.dir.clone().normalize(); if (P.fragToward === 'back') axis.negate();
+      const side = new V3().crossVectors(axis, Math.abs(axis.y) < 0.9 ? new V3(0, 1, 0) : new V3(1, 0, 0)).normalize(), up = new V3().crossVectors(side, axis);
+      a.gone = true; hide(a);
+
+      const own = { uHeatC: { value: new T.Color() } };
+      const mat = patch(new T.MeshStandardMaterial().copy(a.mesh.material), true, !a.ice, own);
+      const geo = a.ice ? iceGeo() : new T.BoxGeometry(1, 1, 1);
+      geo.setAttribute('aHeat', new T.InstancedBufferAttribute(new Float32Array(n).fill(1), 1).setUsage(T.DynamicDrawUsage));
+      const mesh = new T.InstancedMesh(geo, mat, n); mesh.instanceMatrix.setUsage(T.DynamicDrawUsage); mesh.frustumCulled = false;
+      const items = weights.map((w, i) => {
+        const dims = new V3(rand(0.7, 1.3), rand(0.7, 1.3), rand(0.7, 1.3));
+        dims.multiplyScalar(Math.cbrt(volume * w / sum / (dims.x * dims.y * dims.z)));
+        const u = M.randomQuat(Math.random(), Math.random(), Math.random()), q = new T.Quaternion(u.x, u.y, u.z, u.w);
+        const at = centre.clone().addScaledVector(rndVec(), a.rb * 0.4);
+        const c = { cls: classOf(Math.max(dims.x, dims.y, dims.z)), ice: a.ice, i, x: at.x, y: at.y, z: at.z, ox: 0, oy: 0, oz: 0, vx: 0, vy: 0, vz: 0, idle: 0, cap: 0, stamp: 0, bt: 0, pin: false, pinL: 0, heat: 0,
+          dims, q, qi: q.clone().invert(), rc: (dims.x + dims.y + dims.z) / 6 * 1.15, rb: dims.length() / 2, col: Math.random(), gone: false, halo: null, f, mesh, born: s.id };
+        f.rocks.push(c); f.maxRb = Math.max(f.maxRb, c.rb); setInst(c); mesh.setColorAt(i, rockColor(c));
+        // somewhere between the flight line and the fragment angle, all round it
+        const off = Math.random() * P.fragAngle * Math.PI / 180, turn = Math.random() * 6.2832;
+        const dir = axis.clone().multiplyScalar(Math.cos(off)).addScaledVector(side, Math.sin(off) * Math.cos(turn)).addScaledVector(up, Math.sin(off) * Math.sin(turn));
+        const halo = new T.Sprite(new T.SpriteMaterial({ map: ctx.soft, transparent: true, blending: T.AdditiveBlending, depthWrite: false, opacity: 0 }));
+        halo.renderOrder = 6; group.add(halo);
+        const it = { a: c, dir, v0: P.fragForce * (1 + P.fragRandom / 100 * rand(-1, 1)), axis: rndVec(), spin: rand(FR.spin[0], FR.spin[1]), halo,
+          rb: fx && fx.ribbons ? fx.ribbons.make(TRAIL) : null, S: [], last: -1e9, hk: rand(0.8, 1.2) };
+        c.frag = it;
+        return it;
+      });
+      group.add(mesh); f.meshes.push(mesh); f.mats.push(mat);
+      if (haloOn && !a.ice) { const h = new T.InstancedMesh(haloGeo(), haloMat, n); h.instanceMatrix = mesh.instanceMatrix; h.frustumCulled = false; group.add(h); f.meshes.push(h); }
+      const burst = { f, geo, heat: own.uHeatC.value, items, t: 0 };
+      bursts.push(burst); stepBurst(burst, 0);
+    }
+    const TRAIL = 80;                                              // points of one fragment's ribbon
+    /** For the shader warm-up: break one rock and one ice rock, so their fragments' materials exist before a battle needs them. */
+    function shatterSample() {
+      const P = { fragToward: 'target', fragAngle: 30, fragForce: 1, fragRandom: 0 };
+      for (const ice of [false, true]) for (const f of fields) { const a = f.rocks.find(r => !r.gone && r.ice === ice); if (a) { shatter(a, { id: 'warm', dir: new V3(1, 0, 0) }, P); break; } }
+    }
+    /** false once the burst is cold: its rocks are then ordinary ones. */
+    function stepBurst(b, dt) {
+      const WK = D.wreck, F = D.flyers, T0 = FR.stop, fade = F.trail, was = b.t;
+      b.t += dt;
+      const left = Math.max(0, 1 - b.t / FR.cool), h = 1.4 * left * left, white = clamp((h - 0.35) / 0.9, 0, 1);
+      _wc.copy(EMBER).lerp(HOT, white);
+      b.heat.copy(_wc).multiplyScalar(WK.heat * h * 1.8);
+      let trails = false;
+      for (const it of b.items) {
+        const a = it.a; if (a.gone) continue;
+        const moving = was < T0, P0 = new V3(a.x + a.ox, a.y + a.oy, a.z + a.oz);
+        if (moving && dt > 0) {
+          const go = M.flyerDist(b.t, it.v0, T0) - M.flyerDist(was, it.v0, T0), slow = Math.max(0, 1 - b.t / T0);
+          a.x += it.dir.x * go; a.y += it.dir.y * go; a.z += it.dir.z * go;
+          a.q.premultiply(SPIN.setFromAxisAngle(it.axis, it.spin * (0.15 + slow) * slow * dt * 3)); a.qi.copy(a.q).invert();
+          setInst(a);
+          b.f.dispMax = Math.max(b.f.dispMax, Math.hypot(a.x + a.ox - b.f.x, a.z + a.oz - b.f.z) - b.f.r);
+        }
+        const p = P0.set(a.x + a.ox, a.y + a.oy, a.z + a.oz), big = Math.max(a.dims.x, a.dims.y, a.dims.z);
+        it.halo.position.copy(p); it.halo.material.color.copy(_wc); it.halo.material.opacity = Math.min(1, h * 0.9) * Math.min(1, WK.heat);
+        it.halo.scale.setScalar(big * (2 + 1.6 * Math.min(1.4, h * it.hk)) * WK.halo);
+        const r = it.rb; if (!r) continue;
+        const S = it.S, interval = fade / (TRAIL - 2);
+        if (moving && b.t - it.last >= interval) { S.push({ p: p.clone(), t: b.t }); it.last = b.t; }
+        while (S.length && (b.t - S[0].t > fade || S.length > TRAIL - 2)) S.shift();
+        const live = b.t < T0, count = S.length + (live ? 1 : 0);
+        if (count < 2) { r.geo.setDrawRange(0, 0); r.mesh.visible = false; if (!live && !S.length) { fx.ribbons.remove(r); it.rb = null; } continue; }
+        trails = true; r.mesh.visible = true;
+        const width = 0.5 * F.trailWidth * clamp(big / 5, 0.5, 2) * fx.kappa(p, false);
+        for (let i = 0; i < count; i++) {
+          const sm = i < S.length ? S[i] : null, at = sm ? sm.p : p, k = Math.min(1, (sm ? b.t - sm.t : 0) / fade);
+          const prev = sm ? S[Math.max(0, i - 1)].p : S[S.length - 1].p, next = i + 1 < S.length ? S[i + 1].p : p;
+          _tc.copy(_wc).lerp(EMBER, k * 0.8);
+          fx.ribbons.vert(r, i, at, prev, next, width * (1 - 0.5 * k), _tc, 0.9 * Math.pow(1 - k, 1.5));
+        }
+        fx.ribbons.finish(r, count);
+      }
+      if (b.t < FR.cool || trails) return true;
+      for (const it of b.items) { it.a.heat = 0; dropFragmentFx(it); }          // cold: the usual heat colour, for later hits
+      b.heat.set(HT.glow); b.geo.attributes.aHeat.array.fill(0); b.geo.attributes.aHeat.needsUpdate = true;
+      return false;
+    }
+
     // ---- shots: the ray against a rock's cuboid(s), in the rock's own frame. Entry / exit fire as the shot's distance passes them.
     const RO = new V3(), RD = new V3(), WHOLE = [[0, 0, 0, 1, 1, 1]];
     function hit(a, start, dir) {
@@ -276,6 +381,10 @@
     }
     function impact(a, s, r, enter, leave, field) {      // all rocks of a field share one smoke limit
       const wp = s.wp, E = s.start.clone().addScaledVector(s.dir, Math.max(0, r.tIn)), X = s.start.clone().addScaledVector(s.dir, r.tOut);
+      const shot = s.projectile, mode = (shot && shot.asteroidImpact) || 'contact';
+      if (mode === 'none') return;                                   // the shot passes through: the rock does not notice
+      if (mode === 'disintegrate') { a.gone = true; dissolve([a], enter ? E : X); return; }
+      if (mode === 'fragment') { shatter(a, s, shot); return; }
       if (a.ice) {                                                   // ice: no contact effect at all, it disintegrates at the first hit
         a.gone = true; dissolve([a], enter ? E : X);
         return;
@@ -287,11 +396,11 @@
         fx.flash(E.clone().addScaledVector(r.nIn, 0.7 * k), HT.flash, F.light * 0.5 * m * 6, 10 * k, 0.2);
       }
       if (a.cls === 'S') return;
-      if (enter) { fx.rockImpact(s.weapon, E, r.nIn, null, null, s.dir, true, false, field); addMark(a, E, r.nIn, rockHeat(wp.entry, 'contact'), fx.kappa(E, false, wp)); }
+      if (enter) { fx.rockImpact(s.weapon, E, r.nIn, null, null, s.dir, true, false, field, shot); addMark(a, E, r.nIn, rockHeat(wp.entry, 'contact'), fx.kappa(E, false, wp)); }
       if (leave) {
-        fx.rockImpact(s.weapon, null, null, X, r.nOut, s.dir, false, true, field); addMark(a, X, r.nOut, rockHeat(wp.exit, 'exit'), fx.kappa(X, false, wp));
+        fx.rockImpact(s.weapon, null, null, X, r.nOut, s.dir, false, true, field, shot); addMark(a, X, r.nOut, rockHeat(wp.exit, 'exit'), fx.kappa(X, false, wp));
         const h = fx.smoke(field, () => emitters.some(e => e.h === h));
-        emitters.push({ h, a, smoke: fx.rockSmoke(s.weapon), age: 0, acc: 0, dur: 4, wp, lp: X.clone().sub(P.set(a.x + a.ox, a.y + a.oy, a.z + a.oz)).applyQuaternion(a.qi), ln: r.nOut.clone().applyQuaternion(a.qi) });
+        emitters.push({ h, a, smoke: fx.rockSmoke(s.weapon, shot), age: 0, acc: 0, dur: 4, wp, lp: X.clone().sub(P.set(a.x + a.ox, a.y + a.oy, a.z + a.oz)).applyQuaternion(a.qi), ln: r.nOut.clone().applyQuaternion(a.qi) });
       }
     }
     function stepShots(now) {
@@ -305,7 +414,7 @@
           const u = clamp(((f.x - S.x) * D.x + (f.z - S.z) * D.z) / l2, 0, 1);
           if (Math.hypot(S.x + D.x * u - f.x, S.z + D.z * u - f.z) > f.r + f.maxRb + f.dispMax + 1) continue;
           for (const a of f.rocks) {
-            if (a.gone) continue;
+            if (a.gone || a.born === s.id) continue;       // a shot does not break its own fragments
             const wx = a.x + a.ox - S.x, wy = a.y + a.oy - S.y, wz = a.z + a.oz - S.z, v = clamp((wx * D.x + wy * D.y + wz * D.z) / D.lengthSq(), 0, 1);
             if ((wx - D.x * v) ** 2 + (wy - D.y * v) ** 2 + (wz - D.z * v) ** 2 > a.rb * a.rb) continue;
             const r = hit(a, s.start, s.dir); if (!r) continue;
@@ -406,6 +515,19 @@
       }
     }
 
+    /** A projectile's Force Wave: every rock within `radius` of c is pushed straight away from it, about `force` units, slowing to a stop. */
+    function forceWave(c, radius, force) {
+      const time = FR.pushTime;
+      for (const f of fields) for (const a of f.rocks) {
+        if (a.gone) continue;
+        const dx = a.x + a.ox - c.x, dy = a.y + a.oy - c.y, dz = a.z + a.oz - c.z, d = Math.hypot(dx, dy, dz);
+        if (d - a.rb > radius) continue;
+        const v0 = 2 * force / time, k = d > 1e-4 ? v0 / d : 0;            // the speed falls linearly to zero: distance = v0 x time / 2
+        a.bvx = dx * k; a.bvy = d > 1e-4 ? dy * k : v0; a.bvz = dz * k; a.bT = a.bt = time;
+        a.bcap = Math.hypot(a.ox, a.oy, a.oz) + force * 1.15; a.idle = 0; a.cap = a.bcap; f.moving.add(a);
+      }
+    }
+
     // ---- explosions and the Reactor Bloom
     function blast(ev, src) {
       const bloom = ev.kind === 'bloom';
@@ -421,7 +543,7 @@
         a.pin = true; a.pinL = Math.max(a.pinL, a.bcap); f.moving.add(a);
       }
     }
-    function hide(a) { a.mesh.setMatrixAt(a.i, M4.makeScale(0, 0, 0)); a.mesh.instanceMatrix.needsUpdate = true; a.f.moving.delete(a); a.f.hot.delete(a); killHalo(a); marks = marks.filter(d => d.a !== a || (dropMark(d), false)); }
+    function hide(a) { if (a.frag) dropFragmentFx(a.frag); a.mesh.setMatrixAt(a.i, M4.makeScale(0, 0, 0)); a.mesh.instanceMatrix.needsUpdate = true; a.f.moving.delete(a); a.f.hot.delete(a); killHalo(a); marks = marks.filter(d => d.a !== a || (dropMark(d), false)); }
     /** bloom: C is the centre of a Reactor Bloom, not the point a shot hit. */
     function dissolve(list, C, bloom) {
       for (const a of list) {
@@ -442,7 +564,7 @@
     }
 
     function source(id, x, y) { const s = ships.get(id); return { c: new V3(x, HOVER + (s ? s.cy : 0), -y), Rb: s ? s.Rb : 10 }; }
-    function addShot(s) { if (fields.length) shots.push({ id: s.id, start: s.start, dir: s.dir, len: s.len, t0: s.t0, flight: s.flight, done: 0, weapon: s.type, wp: STS.view.fxMath.weaponLook(s.type) }); }
+    function addShot(s) { if (fields.length) shots.push({ id: s.id, start: s.start, dir: s.dir, len: s.len, t0: s.t0, flight: s.flight, done: 0, weapon: s.type, projectile: s.projectile || null, wp: STS.view.fxMath.weaponLook(s.type, s.projectile) }); }
     const cancel = id => { shots = shots.filter(s => s.id !== id); };
     /** For the miss rays: count(d, L) = the rocks the ray from `start` (unit d, length L) crosses. Only rocks within the cone's reach are kept. */
     function counter(start, axis, far, spreadDeg) {
@@ -463,13 +585,7 @@
     }
     function event(ev) {
       if (!fields.length) return;
-      if (ev.type === 'ShotFired') {
-        if (!ev.hit) return;                               // a miss: effects.js picks its path and reports it through addShot
-        const s = ships.get(ev.shooterId), t = ships.get(ev.targetId);
-        const start = new V3(ev.from.x, HOVER + (s ? s.cy : 0), -ev.from.y), end = new V3(ev.to.x, HOVER + (t ? t.cy : 0), -ev.to.y), dir = end.sub(start), len = dir.length();
-        if (len < 1e-3) return;
-        addShot({ id: ev.projectileId, start, dir: dir.divideScalar(len), len, t0: ev.time, flight: Math.max(1e-3, len / STS.view.fxMath.visualSpeed(STS.view.fxMath.weaponLook(ev.weaponType, ev.projectile && STS.projectiles.get(ev.projectile)), len)), type: ev.weaponType });
-      } else if (ev.type === 'CraftExploded') { queue.push({ time: ev.time, ev, src: source(ev.craftId, ev.x, ev.y) }); queue.sort((a, b) => a.time - b.time); }
+      if (ev.type === 'CraftExploded') { queue.push({ time: ev.time, ev, src: source(ev.craftId, ev.x, ev.y) }); queue.sort((a, b) => a.time - b.time); }     // shots: effects.js reports their paths through addShot
     }
 
     function frame(now, dt) {
@@ -480,6 +596,7 @@
       }
       if (dt <= 0 || !fields.length) return;
       stamp++; push(dt); stepEmitters(dt);
+      bursts = bursts.filter(b => stepBurst(b, dt));
       for (const f of fields) { move(f, dt); stepHeat(f, dt); }
       for (const d of marks) { d.age += dt; d.hot.material.opacity = Math.max(0, 1 - d.age / d.time); placeMark(d); }
     }
@@ -488,7 +605,7 @@
     const rocks = () => fields.flatMap(f => f.rocks.filter(a => !a.gone).map(a => ({ x: a.x + a.ox, y: -(a.z + a.oz), size: Math.max(a.dims.x, a.dims.y, a.dims.z) })));
     /** A battle restart: forget running effects and put every rock back. */
     function dispose() { clear(); rockMat.dispose(); iceMat.dispose(); haloMat.dispose(); iceEnv.dispose(); disc.dispose(); }
-    return { restoreField, wave, build, restore, addShot, cancel, counter, event, frame, remove, rocks, dispose };
+    return { forceWave, shatterSample, restoreField, wave, build, restore, addShot, cancel, counter, event, frame, remove, rocks, dispose };
   }
   STS.view.createAsteroids = createAsteroids;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

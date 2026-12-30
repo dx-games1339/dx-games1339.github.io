@@ -73,6 +73,7 @@
       renderer.setScissor(0, 0, 1, 1); renderer.setScissorTest(true);        // one pixel is enough to make the driver build a shader
       ast.build([FIELD]);
       timed.load({ width: 400, height: 400, effects: [{ kind: 'explosion', x: 0, y: 0, level: HOVER, delay: 0, size: 20, radius: 50, accumulate: 1, charge: 1, blast: 1, force: 1 }] });
+      ast.shatterSample();                                                   // the fragments' materials (rock and ice), before the rocks go
       ast.remove(FIELD.x, FIELD.y, FIELD.r * 2, 2);                          // the rocks dissolve at 2 s
       const events = fight();
       for (const ev of events) if (ev.type === 'CraftExploded') fx.event(ev); else fx.event(Object.assign({}, ev));

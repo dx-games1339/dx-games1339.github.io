@@ -154,13 +154,11 @@
     return g ? gap(craft, g) * g.authority : 0;
   }
 
-  function placeTeamUpMarker(task, ctx, world) {
-    const craft = me(ctx), best = closestGenerator(world, craft);
-    const items = freeGenerators(world, craft).map(o => {
-      const value = -gap(craft, o);
-      return { id: o.id, pos: [o.x, o.y], score: value, lines: [{ id: 'distance', label: 'Distance (the closest is picked)', value, why: { kind: 'fixed' } }] };
-    });
-    return { kind: 'candidates', items, bestId: best ? best.id : null, score: best ? -gap(craft, best) : 0, instant: false, vetoed: !best,
+  function placeTeamUpMarker(task, ctx) {
+    const free = new Set(freeGenerators(ctx.world, me(ctx)).map(o => o.id));
+    const { items, best } = mind.scoreChoices(task.action.candidateFactors, ctx, ctx.crafts.filter(o => free.has(o.id)),
+      mind.data().actionOwners[task.id] || task.id);
+    return { kind: 'candidates', items, bestId: best && best.id, score: best ? best.score : 0, instant: false, vetoed: !best,
       payload: best ? { kind: 'teamMarker', targetId: best.id } : null };
   }
   /** The Team marker goes on the generator, with this craft and the generator assigned; not if it stopped being free meanwhile. */
@@ -293,8 +291,35 @@
     return near ? at(near) / near.weaponMaxRange : null;
   }
 
+  /* Delivery under threat. Taking fire: anyone fired at the craft, hit or miss, in the last takingFireSeconds. Enemy reach: within the
+     longest weapon range of an armed enemy in the evaluation radius. Opportunism and Caution are read only while these hold, so the
+     curves in the data give each stat its own weight and add nothing otherwise. */
+  const takingFire = ctx => sim.shotAtWithin(ctx.world, me(ctx), mind.num(me(ctx), 'c:takingFireSeconds'));
+  const inEnemyReach = (ctx, pos) => ctx.enemies.some(e => dist(pos, e.pos) <= e.weaponMaxRange);
+  const committed = ctx => ownMarker(ctx.world, me(ctx), 'supplyArrived') || ownMarker(ctx.world, me(ctx), 'supplyZone');
+  const missionUnderFire = ctx => !!committed(ctx) && takingFire(ctx);
+
+  /** Break off: the supply markers go and the craft flies home (or stays, if it never set off). */
+  function planAbort(task, ctx) {
+    const craft = me(ctx), home = ownMarker(ctx.world, craft, 'supplyHome');
+    return { kind: 'move', items: [], bestId: home ? home.id : null, score: 0, instant: true, vetoed: !committed(ctx),
+      payload: { kind: 'move', point: home ? home.pos.slice() : [craft.x, craft.y] } };
+  }
+  function startAbort(world, craft, inst) {
+    if (!mind.starters.move(world, craft, inst)) return false;
+    for (const type of ['supplyZone', 'supplyArrived']) { const m = ownMarker(world, craft, type); if (m) mind.removeMarker(world, m); }
+    const mission = craft.mind.mission;
+    if (mission && mission.delivery) {                                        // a delivery that gave nothing is not recorded
+      if (mission.given > 0) missionMarker(world, craft, inst.role, 'supplyDelivered', mission.delivery, 'moveToHomeMarker', 'delivered', Math.round(mission.given));
+      mission.delivery = null;
+    }
+    return true;
+  }
+
   mind.registerInputs({
     'craft.closestEnemyRangeShare': number(closestEnemyRangeShare),
+    'craft.closeChargeWorth': number(closeChargeWorth),
+    'obj.stationDistance': number(ctx => dist(station(ctx.world, me(ctx)), ctx.candidate.pos)),
     'craft.moving': bool(ctx => !!(me(ctx).dest || me(ctx).jump)),
     'craft.enemyThreatShare': number(enemyThreatShare),
     'craft.closeInNeeded': bool(closeInNeeded),
@@ -320,6 +345,14 @@
     }),
     'point.powerDrawDistance': number(ctx => { const l = inPowerDraw(ctx); return l.length ? Math.min(...l.map(m => dist(ctx.point, m.pos))) : null; }),
     'point.inPowerDrawZone': bool(ctx => inPowerDraw(ctx).some(m => dist(ctx.point, m.pos) <= m.range)),
+    'craft.takingFire': bool(takingFire),
+    'craft.takingFireCaution': number(ctx => (takingFire(ctx) ? me(ctx).mind.settings.caution : null)),
+    'craft.missionUnderFire': bool(missionUnderFire),
+    'craft.missionFireCaution': number(ctx => (missionUnderFire(ctx) ? me(ctx).mind.settings.caution : null)),
+    'craft.allyReachOpportunism': number(ctx => { const a = needAlly(ctx);
+      return a && inEnemyReach(ctx, a.pos) ? me(ctx).mind.settings.opportunism : null; }),
+    'craft.zoneReachOpportunism': number(ctx => { const m = committed(ctx);
+      return m && inEnemyReach(ctx, m.pos) ? me(ctx).mind.settings.opportunism : null; }),
     'craft.hasSupplyZone': bool(ctx => hasSupplyZone(ctx.world, me(ctx))),
     // the Home marker counts for the mission only once the Supply zone is gone, so the two never add up
     'craft.homeWithoutSupplyZone': bool(ctx => !!ownMarker(ctx.world, me(ctx), 'supplyHome') && !hasSupplyZone(ctx.world, me(ctx))),
@@ -345,6 +378,49 @@
   Object.assign(mind, { allyClusters, needAlly, clusterRows });
   mind.registerSets({ lowPowerAllies: ctx => ctx.allies.filter(a => mind.suppliable(a) && a.energyFraction < mind.num(ctx.me, 'c:lowPowerAlly')) });
 
+  /* Closing in to charge (D73). An ally that wants charge and is just out of converter range: the supplier keeps converter range of it.
+     How far that is worth it is judged from the craft's station, the place it is meant to be and leaves for a while: its Arrived supply
+     marker, else its own Power draw marker, else where it stands. */
+  const converterReach = craft => Math.max(0, ...craft.converters.map(v => STS.data.devices[v.type].range));
+  const usableConverter = craft => craft.systems.weapons && craft.converters.some(v => sim.weaponUsable(craft, v));
+  /** A converter aimed at a craft in its range: it is charging, or about to. An order waiting for an ally out of range does not count. */
+  const charging = (world, craft) => craft.converters.some(v => {
+    const t = v.target && v.state !== 'halted' && world.byId.get(v.target);
+    return !!t && sim.weaponUsable(craft, v) && gap(craft, t) <= STS.data.devices[v.type].range;
+  });
+  const station = (world, craft) => {
+    const m = ownMarker(world, craft, 'supplyArrived') || ownMarker(world, craft, 'powerDraw');
+    return m ? m.pos : [craft.x, craft.y];
+  };
+  /** Allies that are not full, not suppliers, not Damaged or Disabled, and beyond converter range. */
+  function alliesOutOfReach(ctx) {
+    const reach = converterReach(me(ctx));
+    return ctx.allies.filter(a => mind.suppliable(a) && a.energyFraction < 1 && !isUser(ctx.world, ctx.world.byId.get(a.id))
+      && dist(ctx.craft.pos, a.pos) > reach);
+  }
+  /** Something holds the craft where it is: it recharges, is in danger or under fire, is under way, is charging somebody, or cannot charge. */
+  function closeChargeHeld(ctx) {
+    const craft = me(ctx), share = enemyThreatShare(ctx);
+    return craft.mind.recharging || ctx.inDanger || takingFire(ctx) || !!mind.explosionThreat(ctx.world, craft)
+      || (share !== null && share <= mind.num(craft, 'p:closeInEnemyClear')) || !!(craft.dest || craft.jump) || !craft.systems.engines
+      || !usableConverter(craft) || charging(ctx.world, craft);
+  }
+  const scoreCloseCharge = (task, ctx) => mind.scoreChoices(task.action.candidateFactors, ctx, alliesOutOfReach(ctx),
+    mind.data().actionOwners[task.id] || task.id);
+  /** The best ally's candidate score in the role's closing-in task; 0 when none is worth it or something holds the craft. */
+  function closeChargeWorth(ctx) {
+    const craft = me(ctx), d = mind.data();
+    const id = d.roleGoals[craft.config.role].flatMap(g => mind.defOf(craft, 'g', g).tasks).find(t => d.tasks[t].action.type === 'closeToAlly');
+    if (!id || closeChargeHeld(ctx)) return 0;
+    const { best } = scoreCloseCharge(Object.assign({ id }, mind.defOf(craft, 't', id)), ctx);
+    return best ? Math.max(0, best.score) : 0;
+  }
+  function planCloseToAlly(task, ctx) {
+    const craft = me(ctx), { items, best } = scoreCloseCharge(task, ctx), go = !!best && best.score > 0 && !closeChargeHeld(ctx);
+    return { kind: 'candidates', items, bestId: go ? best.id : null, score: go ? best.score : 0, instant: false, vetoed: !go,
+      payload: go ? { kind: 'keepDistance', targetId: best.id, distance: converterReach(craft) * mind.num(ctx.me, 'a:closeToAlly/rangeShare') } : null };
+  }
+
   /** A Power draw marker on the craft's own position, assigned to itself. */
   function placePowerDrawMark(task, ctx) {
     const a = k => mind.num(ctx.me, 'a:placePowerDrawMark/' + k);
@@ -353,17 +429,16 @@
         value: a('markerValue'), assignees: [ctx.craft.id] } };
   }
 
-  /** One switched-off converter, picked at random: one draw, and only when there is a choice. */
-  function switchRandomConverter(task, ctx, world) {
-    const off = offConverters(me(ctx));
-    const pick = off.length > 1 ? off[Math.floor(world.random() * off.length)] : off[0] || null;
-    return { kind: 'parts', items: off.map(p => ({ id: p.id, score: 0, lines: [] })), excluded: [], bestId: pick ? pick.id : null, score: 0,
-      instant: false, vetoed: !pick, payload: pick ? { kind: 'power', mode: 'on', componentIds: [pick.id] } : null };
+  /** One switched-off converter: the best by the task's candidate factors, of equals the first in weapon group order. Draws nothing. */
+  function switchBestConverter(task, ctx) {
+    const { items, best } = mind.scoreChoices(task.action.candidateFactors, ctx, offConverters(me(ctx)), mind.data().actionOwners[task.id] || task.id);
+    return { kind: 'parts', items, excluded: [], bestId: best && best.id, score: best ? best.score : 0, instant: false, vetoed: !best,
+      payload: best ? { kind: 'power', mode: 'on', componentIds: [best.id] } : null };
   }
 
   /** Points around the ally in need are sampled and scored like a move; the zone goes to the best one, if that scores above 0. */
   function placeSupplyZone(task, ctx, world, onTie) {
-    const plan = mind.planSampled(task, ctx, world, onTie), best = plan.items.find(i => i.id === plan.bestId), ally = needAlly(ctx);
+    const ally = needAlly(ctx), plan = mind.planSampled(task, ctx, world, onTie), best = plan.items.find(i => i.id === plan.bestId);
     if (!ally || !best || best.score <= 0) return Object.assign(plan, { bestId: null, vetoed: true, payload: null });
     const a = k => mind.num(ctx.me, 'a:placeSupplyZone/' + k);
     plan.payload = { kind: 'marker', markerType: 'supplyZone', point: best.pos.slice(), range: a('markerRange'), lifetime: a('markerLifetime'),
@@ -378,14 +453,16 @@
   }
 
   mind.registerPlanners({
+    closeToAlly: { component: 'hull', plan: planCloseToAlly },
     moveAndClearPowerDraw: { component: 'hull', plan: mind.planSampled, start: mind.starters.move, placed: clearPowerDrawMarks },
     pullAwayAndClearPowerDraw: { component: 'hull', plan: planPullAway, start: mind.starters.move, placed: clearPowerDrawMarks },
     hopTowardSupply: { component: 'hull', plan: planHop, start: mind.starters.move, placed: hopDecided },
     moveToSupplyZone: { component: 'hull', plan: goTo('supplyZone'), start: startToSupply, done: arriveAtSupply },
     moveToHomeMarker: { component: 'hull', plan: goTo('supplyHome'), start: startHome, done: arriveHome },
+    abortSupplyMission: { component: 'hull', plan: planAbort, start: startAbort, done: arriveHome },
     placeSupplyZone: { component: 'marker', plan: placeSupplyZone, start: startSupplyZone },
     placeTeamUpMarker: { component: 'marker', plan: placeTeamUpMarker, start: startTeamUp },
     placePowerDrawMark: { component: 'marker', plan: placePowerDrawMark, start: mind.starters.marker },
-    switchRandomConverter: { component: 'power', plan: switchRandomConverter, start: mind.starters.power },
+    switchBestConverter: { component: 'power', plan: switchBestConverter, start: mind.starters.power },
   });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

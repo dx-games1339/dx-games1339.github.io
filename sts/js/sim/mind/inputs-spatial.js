@@ -54,6 +54,8 @@
     'point.allyCentroidDistance': number(ctx => ctx.allyCentroid ? dist(ctx.point, ctx.allyCentroid) : null),
     'obj.distance': number(ctx => ctx.distToCandidate),
     'obj.hullCost': number(ctx => ctx.candidate.hullCost),
+    'obj.shipCost': number(ctx => ctx.candidate.cost),
+    'obj.transferRate': number(ctx => ctx.candidate.transferRate ?? null),        // only a converter has one
     'obj.hitChanceFromMe': number(ctx => ctx.group.hitChanceOn(ctx.candidate)),
     'obj.shotMeWithin': bool((ctx, args) => ctx.candidate.shotUsWithin(args.window)),
     'obj.shotAlliesWithin': bool((ctx, args) => ctx.candidate.shotAlliesWithin(args.window)),

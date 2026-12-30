@@ -46,6 +46,8 @@
     craft.gettingCharged|A generator is charging the craft
     craft.hasNoShield|The craft has no working shield
     craft.hasSupplyZone|A supply zone marker is placed
+    craft.takingFire|Anyone fired at the craft recently
+    craft.missionUnderFire|Taking fire with a supply zone marked or reached
     craft.inGeneratorTeam|The craft is in a Team with a generator
     craft.generatorAvailable|An intact ally tagged generator is in no Team
     craft.closeInNeeded|There is a visible ally group or a supply marker to close in on
@@ -82,12 +84,17 @@
 
   add('number', [], `
     craft.generatorJobScore|Distance to the closest free generator x its authority
+    craft.closeChargeWorth|Worth of closing in on the best ally to charge
     craft.enemyThreatShare|Distance to a visible armed enemy, in its weapon ranges (the lowest)
     craft.closestEnemyRangeShare|Distance to the closest armed enemy, in its weapon ranges
     craft.energyFraction|Own energy share
     craft.intelligence|Intelligence
     craft.opportunism|Opportunism
     craft.caution|Caution
+    craft.takingFireCaution|Caution, while taking fire
+    craft.missionFireCaution|Caution, while taking fire on a supply mission
+    craft.allyReachOpportunism|Opportunism, while the allies in need are in enemy weapon reach
+    craft.zoneReachOpportunism|Opportunism, while the supply point is in enemy weapon reach
     craft.aggression|Aggression
     craft.focus|Focus
     craft.responsiveness|Responsiveness
@@ -106,9 +113,11 @@
     craft.generation|Energy generation
     craft.interceptThreat|Enemies approaching the asset
     craft.positionMarkerBorderDistance|Distance to the Take position marker border`, {
+    'craft.closeChargeWorth': { settings: ['closeInEnemyClear'] },
     'craft.intelligence': { count: true },                              // may set the number of sample points
     'craft.nearestEnemyStandoff': { settings: ['standoffFraction'] },
     'craft.allyNeed': { settings: ['clusterEnergyShare'] },
+    'craft.allyReachOpportunism': { settings: ['clusterEnergyShare'] },
     'craft.allyDeliveredBorderDistance': { settings: ['clusterEnergyShare'] },
   });
 
@@ -125,6 +134,7 @@
   add('bool', [], 'craft.canHuntRival|Enemy artillery is worth hunting', { 'craft.canHuntRival': { settings: ['concernEnergy', 'rivalRangeFraction', 'rivalCostRatio', 'direCostBalance'] } });
   add('bool', ['ship'], 'obj.artilleryRival|Candidate: enemy artillery', { 'obj.artilleryRival': { settings: ['rivalRangeFraction', 'rivalCostRatio'] } });
   add('number', ['ship'], `
+    obj.stationDistance|Candidate: distance from the craft’s station
     obj.targetCostShare|Candidate: cost against the preferred cost
     obj.cheapness|Candidate: shortfall from the preferred cost`, { 'obj.targetCostShare': { settings: ['preferredTargetCost'] }, 'obj.cheapness': { settings: ['preferredTargetCost'] } });
   add('number', ['point'], 'point.ownRangeShare|Point: distance to the nearest enemy, in own weapon ranges');
@@ -179,6 +189,7 @@
   add('number', ['ship'], `
     obj.distance|Candidate: distance
     obj.hullCost|Candidate: hull cost
+    obj.shipCost|Candidate: ship cost with equipment
     obj.energyFraction|Candidate: energy share
     obj.energyMax|Candidate: battery capacity
     obj.shipCostRatio|Candidate: ship cost against own
@@ -204,6 +215,7 @@
     obj.alreadyTargeted|Candidate: already targeted by this group
     obj.outOfConverterRange|Candidate: out of converter range`);
   add('number', ['part'], 'obj.energyUpkeep|Part: energy it uses');
+  add('number', ['part'], 'obj.transferRate|Part: energy it transfers per second');
 
   add('bool', ['group'], `
     group.hasTarget|Group: has a target
@@ -248,22 +260,24 @@
   planner('hopTowardSupply', 'hull', 'Hop towards allies or a supply marker', { fields: sampled, optional: { positiveOnly: 'flag' } });
   planner('moveFromDangerZones', 'hull', 'Fly out of danger zones', { fields: { samples: 'samples', pointFactors: 'points' } });
   planner('holdPosition', 'hull', 'Stand still');
-  planner('keepDistanceFromNearestEnemy', 'hull', 'Keep distance from the nearest enemy');
+  planner('keepDistanceFromNearestEnemy', 'hull', 'Keep distance from the best scored enemy', { fields: { candidateFactors: 'crafts' } });
+  planner('closeToAlly', 'hull', 'Close in on the best scored ally to charge it', { fields: { candidateFactors: 'crafts' } });
   planner('moveToPowerDraw', 'hull', 'Move into a power draw area');
   planner('moveToPreferredRange', 'hull', 'Move to the preferred range');
   planner('moveToSupplyZone', 'hull', 'Move to the supply point');
   planner('moveToHomeMarker', 'hull', 'Return to the home marker');
+  planner('abortSupplyMission', 'hull', 'Abort the supply mission and go home');
   planner('attackTarget', 'weaponGroup', 'Attack or charge the best candidate', { fields: { candidates: 'candidates', candidateFactors: 'ships' } });
   planner('attackGoalTarget', 'weaponGroup', 'Attack the target of the goal', { goalTarget: true });
   planner('placeMarker', 'marker', 'Mark the area as scouted');
-  planner('placeTeamUpMarker', 'marker', 'Team up with the closest free generator');
+  planner('placeTeamUpMarker', 'marker', 'Team up with the best scored free generator', { fields: { candidateFactors: 'crafts' } });
   planner('placePowerDrawMark', 'marker', 'Place a power draw marker');
-  planner('placeInterceptionMarker', 'marker', 'Place an interception marker');
+  planner('placeInterceptionMarker', 'marker', 'Place an interception marker', { fields: { candidateFactors: 'crafts' } });
   planner('placeSupplyZone', 'marker', 'Mark a supply zone', { fields: sampled, optional: { around: 'around' } });
   planner('placePositionMarker', 'marker', 'Place a Take position marker', { fields: sampled });
-  planner('placeCoverMarker', 'marker', 'Place a cover marker', { fields: sampled });
+  planner('placeCoverMarker', 'marker', 'Place a cover marker', { fields: Object.assign({ candidateFactors: 'crafts' }, sampled) });
   planner('switchComponent', 'power', 'Switch parts on or off', { fields: { mode: 'mode', candidateFactors: 'parts' } });
-  planner('switchRandomConverter', 'power', 'Switch a converter on');
+  planner('switchBestConverter', 'power', 'Switch the best scored converter on', { fields: { candidateFactors: 'parts' } });
 
   // ---------- cancel rules: `component` limits where the rule can work (it reads the order's target) ----------
   const cancel = (id, label, more) => { cancels[id] = Object.assign({ label, args: {} }, more); };

@@ -184,6 +184,7 @@
         if (rule === 'points') factors(v, where, ['point'], scope);
         else if (rule === 'ships') factors(v, where, ['ship', 'group'], scope);
         else if (rule === 'parts') factors(v, where, ['part'], scope);
+        else if (rule === 'crafts') factors(v, where, ['ship'], scope);
         else if (rule === 'samples') samples(v, where, scope);
         else if (rule === 'around') around(v, where, scope);
         else if (rule === 'flag') flag(v, where);

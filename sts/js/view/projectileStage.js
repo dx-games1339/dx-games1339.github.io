@@ -119,7 +119,10 @@
         const s = look.make(Object.assign({ y: 0, speed: 0, state: 'intact', label: '', shield: { up: d.id === 'target' && shieldOn, frac: 1 } }, d));
         ships.set(d.id, s); look.place(s);
       }
-      const view = Object.assign({ scene, camera, look, ships, fx, lens, post: null, queue: [], yaw: 0, pitch: 0, rig: null, start: null, keys: new Set() }, spec);
+      const rocks = new T.Group(); scene.add(rocks);
+      const ast = STS.view.createAsteroids({ T, group: rocks, soft: look.soft, hover: VIEW.hover, ships, fx });
+      fx.setObstacles(ast); ast.build(previewAreas(fields, spec.distance));
+      const view = Object.assign({ ast, scene, camera, look, ships, fx, lens, post: null, queue: [], yaw: 0, pitch: 0, rig: null, start: null, keys: new Set() }, spec);
       frameCamera(view);
       return view;
     }
@@ -183,13 +186,17 @@
     const release = i => all[i].keys.clear();
 
     function freeView(v) {
-      v.fx.dispose();
+      v.fx.dispose(); v.ast.dispose();
       freePost(v);
       for (const s of v.ships.values()) v.look.remove(s);
       v.ships.clear(); v.look.dispose();
     }
 
+    let fields = (options && options.fields) || [];
     const all = views(options && options.columns, shoulderAt).map(makeView);
+    /** Changed field settings: the rocks of every view are made again. */
+    function setFields(next) { fields = next; for (const v of all) v.ast.build(previewAreas(fields, v.distance)); }
+    const resetRocks = () => { for (const v of all) v.ast.restore(); };
 
     const gate = STS.createFrameGate();
     function tick(ms) {
@@ -215,9 +222,10 @@
         if (v.rig) v.rig.update(real, v.keys);                      // flying goes on while the shot is paused
         renderer.setViewport(i * w, 0, w, h); renderer.setScissor(i * w, 0, w, h);
         // the engine plays events in the order it is given them, so those of overlapping shots are handed over only when due
-        while (v.queue.length && v.queue[0].time <= now) v.fx.event(v.queue.shift());
+        while (v.queue.length && v.queue[0].time <= now) { const ev = v.queue.shift(); v.fx.event(ev); v.ast.event(ev); }
         v.look.step(dt, v.ships.values(), dt, false);
         v.fx.frame(now, dt);
+        v.ast.frame(now, dt);
         v.fx.renderSmoke(renderer, size);
         draw(v);
       });
@@ -279,8 +287,17 @@
     }
 
     raf = requestAnimationFrame(tick);
-    return { fire, setAutoFire, setPlayback, setShield, setK, setBloom: on => { bloomOn = !!on; }, bloomAvailable: postOk, time: () => now, rotate, reset, setColumn, setShoulder, look: lookAround, zoom, hold, release, dispose, cameras: () => all.map(v => ({ yaw: v.yaw, pitch: v.pitch, position: v.camera.position.toArray() })), views: () => all.map(v => ({ id: v.id, view: v.view, distance: v.distance })), stats: () => all.map(v => v.fx.stats()) };
+    return { setFields, resetRocks, fire, setAutoFire, setPlayback, setShield, setK, setBloom: on => { bloomOn = !!on; }, bloomAvailable: postOk, time: () => now, rotate, reset, setColumn, setShoulder, look: lookAround, zoom, hold, release, dispose, cameras: () => all.map(v => ({ yaw: v.yaw, pitch: v.pitch, position: v.camera.position.toArray() })), views: () => all.map(v => ({ id: v.id, view: v.view, distance: v.distance })), stats: () => all.map(v => v.fx.stats()) };
   }
 
-  Object.assign(STS.view, { projectileShot, projectileViews: views, projectileDistances: DISTANCES, projectileOutcomes: OUTCOMES, createProjectileStage });
+  /** The preview's three asteroid fields: the Map tab's field settings, plus `enabled` and `fromTarget` (units from the target towards the shooter;
+      negative: behind the target). Only the first is on at the start: 550 rocks, no ice. */
+  function defaultPreviewFields() {
+    return [0, 1, 2].map(i => Object.assign({ enabled: i === 0, fromTarget: 400, shape: 'round', size: 800, count: i ? 120 : 550, level: 0 },
+      STS.blueprint.fieldDefaults(), i ? null : { iceShare: 0 }));
+  }
+  /** The game areas of the enabled fields for a view whose target stands `distance` from the shooter. */
+  const previewAreas = (fields, distance) => fields.map((f, i) => f.enabled ? STS.mapdef.fieldArea(Object.assign({}, f, { x: distance - f.fromTarget, y: 0 }), i) : null).filter(Boolean);
+
+  Object.assign(STS.view, { defaultPreviewFields, previewAreas, projectileShot, projectileViews: views, projectileDistances: DISTANCES, projectileOutcomes: OUTCOMES, createProjectileStage });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

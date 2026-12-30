@@ -7,17 +7,17 @@
   "coreLen": 3,
   "core": "#e4f0ff",
   "power": 9.5,
-  "plLight": 1,
-  "plRadius": 30,
-  "plColor": "#4d9dff",
-  "plFlicker": 0.15,
-  "plFlickerRate": 12,
   "preLead": 11,
   "speed": 855,
   "speedMin": 200,
   "speedMax": 900,
   "kOverride": 0,
   "kMax": 0,
+  "asteroidImpact": "contact",
+  "fragToward": "target",
+  "fragAngle": 30,
+  "fragForce": 67,
+  "fragRandom": 50,
   "phases": {
     "pre": [
       {
@@ -230,6 +230,8 @@
         "rate": 30,
         "dir": "shot",
         "motion": "path",
+        "drift": 3,
+        "fadeIn": 0,
         "speed": 42.75,
         "cone": 1.45,
         "scatter": 0,
@@ -315,6 +317,15 @@
         "maxLen": 10,
         "fade": 8,
         "color": "#a6ceff"
+      },
+      {
+        "type": "smokelight",
+        "delay": 0,
+        "color": "#4d9dff",
+        "intensity": 1,
+        "radius": 30,
+        "flicker": 0.15,
+        "rate": 12
       }
     ],
     "contact": [
@@ -327,6 +338,8 @@
         "rate": 30,
         "dir": "normal",
         "motion": "drag",
+        "drift": 3,
+        "fadeIn": 0,
         "speed": 1.5,
         "cone": 30,
         "scatter": 0.9,
@@ -529,6 +542,8 @@
         "rate": 30,
         "dir": "normal",
         "motion": "drag",
+        "drift": 3,
+        "fadeIn": 0,
         "speed": 1,
         "cone": 30,
         "scatter": 0.35,

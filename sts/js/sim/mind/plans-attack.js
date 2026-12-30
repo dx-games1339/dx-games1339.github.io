@@ -58,6 +58,16 @@
       params: ranged ? { targetId: p.targetId, distance: p.range } : { targetId: p.targetId } }, { owner: inst.uid }).ok).some(Boolean);
   }
 
+  /** A planner's choice among candidates, scored by the factors of its task; of equal scores the first wins. Draws nothing. */
+  function scoreChoices(factors, ctx, list, owner) {
+    const items = list.map(o => {
+      const r = mind.evaluate(factors, Object.assign(mind.candidateContext(ctx, o), { keyBase: 't:' + owner + '/action/candidateFactors' }));
+      return { id: o.id, pos: o.pos && o.pos.slice(), score: r.total, lines: r.lines };
+    });
+    return { items, best: items.reduce((a, b) => (!a || b.score > a.score ? b : a), null) };
+  }
+  Object.assign(mind, { scoreChoices });
+
   mind.registerSets({ enemiesInRadius: ctx => ctx.enemies, chargeableAllies: ctx => ctx.allies.filter(a => mind.suppliable(a) && a.energyFraction < 1) });
   mind.starters.attack = start;
   mind.registerPlanners({ attackTarget: { component: 'weaponGroup', plan, start } });

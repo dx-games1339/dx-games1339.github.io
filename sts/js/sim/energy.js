@@ -34,7 +34,7 @@
     const part = (id, kind, upkeep) => ({ id, kind, upkeep: upkeep || 0, converter: kind === 'converter', off: isOff(c, id), busy: isBusy(c, id) });
     return c.weapons.map(w => part(w.id, 'weapon', STS.data.weapons[w.type].energyUpkeep))
       .concat(c.shieldIds.map((id, i) => part(shieldPartId(c, i), 'shield', STS.data.shields[id].energyUpkeep)))
-      .concat((c.converters || []).map(v => part(v.id, 'converter', 0)));
+      .concat((c.converters || []).map(v => Object.assign(part(v.id, 'converter', 0), { transferRate: STS.data.devices[v.type].transferRate })));
   }
   /** Ids of the switched-on, free parts whose upkeep would be saved. */
   const partsToSwitchOff = (world, c) => powerParts(c).filter(p => !p.off && !p.busy && p.upkeep > 0).map(p => p.id);

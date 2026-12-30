@@ -42,10 +42,10 @@
   function makeLensPass(T) {
     try {
       const pass = new T.ShaderPass({
-        uniforms: { tDiffuse: { value: null }, uC: { value: Array.from({ length: LENS_MAX }, () => new T.Vector2(0.5, 0.5)) }, uR: { value: new Array(LENS_MAX).fill(0) }, uK: { value: new Array(LENS_MAX).fill(0) }, uAspect: { value: 1 }, uCount: { value: 0 } },
+        uniforms: { tDiffuse: { value: null }, uC: { value: Array.from({ length: LENS_MAX }, () => new T.Vector2(0.5, 0.5)) }, uR: { value: new Array(LENS_MAX).fill(0) }, uK: { value: new Array(LENS_MAX).fill(0) }, uS: { value: new Array(LENS_MAX).fill(0) }, uAspect: { value: 1 }, uCount: { value: 0 } },
         vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: `
-uniform sampler2D tDiffuse; uniform vec2 uC[${LENS_MAX}]; uniform float uR[${LENS_MAX}]; uniform float uK[${LENS_MAX}]; uniform float uAspect; uniform float uCount; varying vec2 vUv;
+uniform sampler2D tDiffuse; uniform vec2 uC[${LENS_MAX}]; uniform float uR[${LENS_MAX}]; uniform float uK[${LENS_MAX}]; uniform float uS[${LENS_MAX}]; uniform float uAspect; uniform float uCount; varying vec2 vUv;
 void main() {
   vec2 off = vec2(0.0);
   for (int i = 0; i < ${LENS_MAX}; i++) {
@@ -56,7 +56,7 @@ void main() {
     if (d >= 1.0) continue;
     float z = sqrt(1.0 - d * d);
     vec2 dir = p / max(length(p), 1e-5);
-    float prof = d * d * (1.0 - 0.55 * z);
+    float prof = d * d * (1.0 - 0.55 * z) * (1.0 - smoothstep(1.0 - max(uS[i], 0.001), 1.0, d));
     off += -dir * uK[i] * uR[i] * 0.5 * prof / vec2(uAspect, 1.0);
   }
   gl_FragColor = texture2D(tDiffuse, vUv + off);

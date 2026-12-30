@@ -280,16 +280,20 @@ float othersAlpha() {
   function createLensStore(kit) {
     const live = [];
     return Object.freeze({
-      spawn(E, at, owner, wp) {
-        if (live.length >= Math.floor(LENS_CAP * kit.quality())) return;
-        live.push({ E, owner, wp, center: at.clone(), t: 0, strength: E.strength * kit.rmK() });
+      /** held: the sphere does not age or grow; it stays at its radius until dropped. -> the sphere, or null when the limit is reached. */
+      spawn(E, at, owner, wp, held) {
+        if (live.length >= Math.floor(LENS_CAP * kit.quality())) return null;
+        const l = { E, owner, wp, held: !!held, center: at.clone(), t: 0, share: 1, strength: E.strength * kit.rmK() };
+        live.push(l); return l;
       },
+      shade(owner, share) { for (const l of live) if (l.owner === owner) l.share = share; },
+      drop(owner) { for (let i = live.length - 1; i >= 0; i--) if (live[i].owner === owner) live.splice(i, 1); },
       follow(owner, at) { for (const l of live) if (l.owner === owner) l.center.copy(at); },
       release(owner) { for (const l of live) if (l.owner === owner) l.owner = null; },
-      step(dt) { for (let i = live.length - 1; i >= 0; i--) { live[i].t += dt; if (live[i].t >= live[i].E.life) live.splice(i, 1); } },
+      step(dt) { for (let i = live.length - 1; i >= 0; i--) { if (live[i].held) continue; live[i].t += dt; if (live[i].t >= live[i].E.life) live.splice(i, 1); } },
       list: () => live.map(l => {
-        const k = l.t / l.E.life;
-        return { center: l.center, R: Math.max(1e-3, l.E.radius * kit.kat(l.center, l.wp) * (0.04 + 0.96 * lensGrow(k, l.E.accel))), k, strength: l.strength, fade: l.E.fade };
+        const k = l.held ? 0 : l.t / l.E.life, size = l.held ? 1 : 0.04 + 0.96 * lensGrow(k, l.E.accel);
+        return { center: l.center, R: Math.max(1e-3, l.E.radius * kit.kat(l.center, l.wp) * size), k, strength: l.strength * l.share, fade: l.E.fade, softness: l.E.softness || 0 };
       }),
       reset() { live.length = 0; }
     });
@@ -419,6 +423,7 @@ float othersAlpha() {
     const T = kit.T, halos = [], ribs = [];              // pools; the first nH / nR are in use
     const tail = new T.Vector3(), cur = new T.Vector3(), prv = new T.Vector3(), nxt = new T.Vector3(), tint = new T.Color();
     const storms = [];                                    // lightning arcs of the flying shot
+    const spheres = [], lensAt = new T.Vector3();         // distortion spheres of the flying shot; each effect owns its own
     let nH = 0, nR = 0, clock = 0, live = false;
     function newRib() {
       return { rb: kit.ribbon(TRAIL_POINTS), E: null, col: new T.Color(), pos: new Float32Array(TRAIL_POINTS * 3), t: new Float32Array(TRAIL_POINTS), a: new Float32Array(TRAIL_POINTS), head: 0, n: 0, last: -1 };
@@ -431,6 +436,7 @@ float othersAlpha() {
           h.E = E; h.spr.material.color.set(E.color);
           if (E.tint > 0 && shipColor) h.spr.material.color.lerp(tint.set(shipColor), E.tint);
         } else if (E.type === 'lightning') storms.push({ E, arcs: kit.bolts.make(E) });
+        else if (E.type === 'distortion' || E.type === 'distwave') spheres.push({ E, acc: E.interval || 0, held: null });
         else if (E.type === 'ribbon') {
           const r = ribs[nR] || (ribs[nR] = newRib()); nR++;
           r.E = E; r.col.set(E.color); r.rb.mesh.visible = true;
@@ -478,14 +484,28 @@ float othersAlpha() {
         spr.material.opacity = E.opacity * o.alpha;
       }
       if (live) for (const s of storms) if (clock >= s.E.delay) s.arcs.step({ pos: o.core, k: o.k, dt, pre: false, share: 1 });
+      if (live && kit.lens) for (const s of spheres) {
+        const E = s.E, since = clock - E.delay;
+        if (since < 0) continue;
+        lensAt.copy(o.core).addScaledVector(o.dir, E.offset * o.k);       // placed as the halo is
+        if (E.type === 'distortion') { if (!s.held) s.held = kit.lens.spawn(E, lensAt, s, o.wp, true); }
+        else {
+          s.acc = Math.min(s.acc + Math.min(dt, since), 3 * E.interval);
+          while (s.acc >= E.interval) { s.acc -= E.interval; kit.lens.spawn(E, lensAt, s, o.wp); }
+        }
+        kit.lens.follow(s, lensAt); kit.lens.shade(s, o.alpha);
+      }
       let gone = true;
       for (let i = 0; i < nR; i++) if (!trail(ribs[i], o)) gone = false;
       return gone;
     }
     function close(o, dt) { for (let i = 0; i < nR; i++) lay(ribs[i], tailOf(ribs[i].E, o), clock + dt, o.alpha); }
-    function stop() { live = false; for (let i = 0; i < nH; i++) halos[i].spr.visible = false; for (const s of storms) s.arcs.stop(); }
+    function stop() {
+      live = false; for (let i = 0; i < nH; i++) halos[i].spr.visible = false; for (const s of storms) s.arcs.stop();
+      if (kit.lens) for (const s of spheres) { kit.lens.drop(s); s.held = null; }
+    }
     function clear() {
-      stop(); storms.length = 0;
+      stop(); storms.length = 0; spheres.length = 0;
       for (let i = 0; i < nR; i++) { const r = ribs[i]; r.n = 0; r.head = 0; r.last = -1; r.rb.geo.setDrawRange(0, 0); r.rb.mesh.visible = false; }
       nH = 0; nR = 0; clock = 0;
     }
@@ -596,7 +616,7 @@ void main() {
       mesh.position.copy(at); mesh.scale.setScalar(E.radius * k / RING_PEAK); mesh.quaternion.setFromUnitVectors(Z, axis);
       mesh.frustumCulled = false; kit.scene.add(mesh); count.ring++;
       const time = Math.max(0.05, E.time), tail = E.op1 > 0 ? E.tail : 0, from = new T.Color(E.color), to = new T.Color(E.colorEnd);
-      if (E.light > 0) kit.flash(at.clone(), E.color, E.light * 6, E.lightSize * k, time, 1.6, false);
+      if (E.light > 0 && !ctx.noLight) kit.flash(at.clone(), E.color, E.light * 6, E.lightSize * k, time, 1.6, false);
       let t = 0;
       add({
         step(dt) {
@@ -644,7 +664,7 @@ void main() {
         kit.spawn(pos, ZERO, d * E.sizeFrom, d, time, E.color, true, E.opacity, 0, 0);
         if (E.inner > 0) kit.spawn(pos, ZERO, d * E.inner * E.innerFrom, d * E.inner, time * E.innerTime, '#fff2dc', true, E.opacity, 0, 0);
       }
-      if (E.light > 0) {
+      if (E.light > 0 && !ctx.noLight) {
         const lit = E.lightShift ? at.clone().addScaledVector(axis, (E.offset + E.lightShift) * k) : pos;
         kit.flash(lit, E.lightColor, E.light * 6, E.lightSize * k, time, E.lightCurve, E.lightMode === 'quick');
       }
@@ -685,6 +705,13 @@ void main() {
       const [c0, c1] = kit.smokeRand(E.color, E.color2, E.colRand);
       const v0 = Math.max(0.02, E.speed * rndF(E.randSpeed)) * k, size = E.size * k * rndF(E.randSize), fade = Math.max(0.1, E.fade * rndF(E.randLife));
       const pos = at.clone().addScaledVector(kit.rndVec(), E.randPos * kit.smokeScale * k);
+      const fi = usual => (E.fadeIn > 0 ? Math.min(1, E.fadeIn / fade) : usual);
+      if (E.motion === 'placed') {                 // no flight: born where air drag would have brought it, then a steady drift outwards
+        const way = cone(dir, E.cone), far = E.drag > 0 ? v0 * kit.smokeScale * (kit.smokePace || 1) / E.drag : E.dist * kit.smokeScale * k;
+        pos.addScaledVector(way, far);
+        kit.spawn(pos, way.multiplyScalar(E.drift * k), size, size * E.grow * rndF(E.randSize), fade, c0, false, E.opacity, 0, 0, c1, 0, fi(0));
+        return;
+      }
       let vel, speed = v0;
       if (E.scatter > 0) {                          // as for particles: a random push to the side on top of the speed along the direction
         vel = kit.rndVec().multiplyScalar(E.scatter * k);
@@ -694,9 +721,9 @@ void main() {
       const end = size * E.grow * rndF(E.randSize);
       if (E.motion === 'target') {                  // reaches the distance after `stop`, then spreads and fades
         const plan = M.motionPlan(speed, E.dist * k * rndF(E.randDist), M.motOf({ VT: E.vt, Hold: E.hold, Acc: E.acc, Cap: E.cap }, ''));
-        kit.spawn(pos, vel, size * 0.4, end, plan.T + fade, c0, false, E.opacity, 0, 0, c1, 0, 0.05, plan.T, plan.T / (plan.T + fade), 0, 0, 0, undefined, plan.mo);
-      } else if (E.motion === 'path') kit.spawn(pos, vel, size * 0.4, end, fade, c0, false, E.opacity, 0, 0, c1, 0, 0.1, 0, 0);    // keeps its speed all its life
-      else kit.spawn(pos, vel, size * 0.4, end, fade, c0, false, E.opacity, E.drag, E.lift * k, c1);
+        kit.spawn(pos, vel, size * 0.4, end, plan.T + fade, c0, false, E.opacity, 0, 0, c1, 0, fi(0.05), plan.T, plan.T / (plan.T + fade), 0, 0, 0, undefined, plan.mo);
+      } else if (E.motion === 'path') kit.spawn(pos, vel, size * 0.4, end, fade, c0, false, E.opacity, 0, 0, c1, 0, fi(0.1), 0, 0);    // keeps its speed all its life
+      else kit.spawn(pos, vel, size * 0.4, end, fade, c0, false, E.opacity, E.drag, E.lift * k, c1, 0, fi(0));
     }
 
     /** The smoke multi-emitter: puffs laid along several rays of a cone, all made at once (with a reveal time they appear near to far), then drifting. */
@@ -739,9 +766,19 @@ void main() {
     }
 
     const gone = ctx => !!ctx.alive && !ctx.alive();      // what the effect sits on is no longer there
+    /** Expanding distortion spheres at a timed phase: `count` of them, one per interval, each staying where it appeared. */
+    function wave(E, ctx) {
+      if (!kit.lens) return;
+      const at = ctx.pos(), k = kit.Kat(at, ctx.wp);
+      kit.lens.spawn(E, at.clone().addScaledVector(axisOf(ctx), E.offset * k), {}, ctx.wp);
+      for (let i = 1; i < E.count; i++) later.push({ t: i * E.interval, E: Object.assign({}, E, { count: 1, delay: 0 }), ctx });
+    }
+
     function start(E, ctx) {
       if (gone(ctx)) return;
       if (E.type === 'halo') halo(E, ctx);
+      else if (E.type === 'forcewave') { if (ctx.force) ctx.force(E); }   // asteroids only: the engine that owns them does the pushing
+      else if (E.type === 'distwave') wave(E, ctx);
       else if (E.type === 'multismoke') cloud(E, ctx);
       else if (E.type === 'rays') kit.shapes.rays(E, ctx, dirOf(E, ctx).normalize());
       else if (E.type === 'ring') kit.shapes.ring(E, ctx, dirOf(E, ctx).normalize());
@@ -778,7 +815,7 @@ void main() {
       if (e.next === null) e.next = Math.min(flown, E.delay * ctx.speed);
       while (e.made < most && flown >= e.next) {
         const at = e.start.clone().addScaledVector(ctx.dir, e.next);
-        kit.shapes.ring(E, { wp: ctx.wp, pos: () => at.clone() }, dirOf(E, ctx).normalize(),
+        kit.shapes.ring(E, { noLight: true, wp: ctx.wp, pos: () => at.clone() }, dirOf(E, ctx).normalize(),
           E.follow ? () => (gone(ctx) ? null : ctx.pos()) : null);
         e.made++; e.next += E.every;
       }

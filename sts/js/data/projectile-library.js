@@ -31,12 +31,13 @@
   /** What New starts from (Scaling Arena's template), so that it can be seen before its phases can be edited. Smoke speed is in u/s (P7). */
   function template() {
     const F = STS.projectileFormat, fx = (phase, type, settings) => F.effect(type, phase, settings);
-    return { core: '#fff4ec', plColor: '#ff8a5a', phases: {
+    return { core: '#fff4ec', phases: {
       pre: [],
-      launch: [fx('launch', 'halo', { color: '#ffb27a', size: 2.4, sizeFrom: 0.5, opacity: 1, offset: 0.6, time: 0.12, inner: 0.5, light: 1, lightSize: 20, lightColor: '#ff8a5a' }),
+      launch: [fx('launch', 'halo', { color: '#ffb27a', size: 2.4, sizeFrom: 0.5, opacity: 1, offset: 0.6, time: 0.12, inner: 0.5 }),
         fx('launch', 'particles', { count: 30, motion: 'target', speedMode: 'rel', speed: 0.6, dist: 50, cone: 12, fade: 1.2, size: 0.3, color: '#ffb27a' }),
         fx('launch', 'smoke', { count: 18, motion: 'target', speed: 33.75, dist: 20, cone: 20, fade: 4, size: 1.2 })],
-      travel: [fx('travel', 'halo', { color: '#ff8a5a', size: 2.5, offset: 0.3, opacity: 0.6, tint: 0.2 }), fx('travel', 'ribbon')],
+      travel: [fx('travel', 'halo', { color: '#ff8a5a', size: 2.5, offset: 0.3, opacity: 0.6, tint: 0.2 }), fx('travel', 'ribbon'),
+        fx('travel', 'smokelight', { color: '#ff8a5a' })],
       contact: [fx('contact', 'halo', { color: '#fff3d6', size: 6, sizeFrom: 0.3, opacity: 1, offset: 0.08, time: 0.2, light: 1.2, lightSize: 10, lightCurve: 1, lightColor: '#ff6a4d' }),
         fx('contact', 'smoke', { count: 20, size: 1.5, speed: 1.5, cone: 85, fade: 1.4, color: '#959ba5', color2: '#959ba5' }), fx('contact', 'heat'), fx('contact', 'hole')],
       exit: [fx('exit', 'particles', { count: 50, speed: 14, cone: 20, fade: 1.8, size: 0.4, color: '#ff8a5a' }),
