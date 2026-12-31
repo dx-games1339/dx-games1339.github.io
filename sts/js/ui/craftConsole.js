@@ -37,7 +37,7 @@
     ['aggression'], ['caution'], ['opportunism'], ['focus'], ['responsiveness'], ['authority'], ['minFireEnergy', 'Minimum energy to fire', '%']];
 
   /* The line under the console's title: the hull, the role in brackets and an information mark. Its popup holds the craft's stats,
-     its role labels and the markers it is assigned to; a marker is pointed at (it lights up on the map) or pressed (opens its info).
+     the hits it has taken, its role labels and the markers it is assigned to; a marker is pointed at (it lights up on the map) or pressed (opens its info).
      Part of the dock, so only large screens have it.
      STS.ui.createCraftSummary({ choose(markerId), chosen() }) -> { el, update(world, craft | undefined), pointed() }   hidden without a craft */
   STS.ui.createCraftSummary = function (opts) {
@@ -47,10 +47,16 @@
     let craft = null, world = null, shown = '', pointed = null;
     const rows = () => STATS.map(([key, label, unit]) => [label || STS.data.decisions.craftValues[key].label,
       String(Math.round(craft.mind.settings[key] * 100) / 100) + (unit || '')]);
+    const hits = () => craft.status.hits.slice().reverse().map(x => {
+      const by = world.byId.get(x.shooterId);
+      return (by ? (by.hullDef || STS.data.hulls[by.hull]).name + ' ' + x.shooterId : x.shooterId) + ', ' + STS.data.weapons[x.weaponType].name +
+        ': ' + x.count + (x.count === 1 ? ' hit' : ' hits') + ', last: ' + x.result + ' at ' + Math.round(x.time) + ' s';
+    });
     const markers = () => world.markers.filter(m => world.tick < m.deadlineTick && m.assignees.includes(craft.id));
     // kept and filled in place, so that a redraw does not take a button from under the pointer or the keyboard
-    const stats = h('dl', { class: 'tip-stats' }), tags = h('ul', { class: 'tip-tags' }), list = h('ul', { class: 'tip-markers' });
-    const box = h('div', { class: 'tip-craft' }, h('b', null, 'Craft stats'), stats, h('h4', null, 'Markers'), list, h('h4', null, 'Role labels'), tags);
+    const stats = h('dl', { class: 'tip-stats' }), tags = h('ul', { class: 'tip-tags' }), list = h('ul', { class: 'tip-markers' }),
+      taken = h('ul', { class: 'tip-tags' });
+    const box = h('div', { class: 'tip-craft' }, h('b', null, 'Craft stats'), stats, h('h4', null, 'Markers'), list, h('h4', null, 'Hits taken'), taken, h('h4', null, 'Role labels'), tags);
     const items = new Map();                                        // marker id -> { li, button }
     const none = h('li', { class: 'tip-none' }, 'None');
     function item(id) {
@@ -66,6 +72,8 @@
     }
     function fill() {
       stats.replaceChildren(...rows().map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v))));
+      const got = hits();
+      taken.replaceChildren(...(got.length ? got.map(t => h('li', null, t)) : [h('li', { class: 'tip-none' }, 'None')]));
       const own = STS.mind.tagsOf(craft);
       tags.replaceChildren(...(own.length ? own.map(t => h('li', null, t)) : [h('li', { class: 'tip-none' }, 'None')]));
       const nodes = markers().map(m => {
@@ -87,7 +95,7 @@
       if (!craft) return;
       const hull = (craft.hullDef || STS.data.hulls[craft.hull]).name;
       text(name, hull + ' (' + STS.fleet.roleName(craft.mind.role) + ')');
-      const now = JSON.stringify([craft.id, rows(), STS.mind.tagsOf(craft), markers().map(m => m.id), opts.chosen()]);
+      const now = JSON.stringify([craft.id, rows(), STS.mind.tagsOf(craft), markers().map(m => m.id), opts.chosen(), hits()]);
       if (now !== shown) { shown = now; STS.ui.tooltip.refresh(mark); }     // an open tooltip follows the chosen craft
     }
     /** The marker whose button is under the pointer or has the focus, while it is still to be seen. */

@@ -59,7 +59,7 @@
         result: r.result, chance: r.chance, loss: before - r.shield.integrity, integrity: r.shield.integrity, max: r.shield.max,
         depleted: r.shield.integrity <= 0
       });
-      if (r.result === 'deflected') return;
+      if (r.result === 'deflected') { sim.recordHit(world, p, t, 'deflected'); noteHit(world, p, t); return; }
     }
     // 2. hit location (8.10.8): always rolled, the weapon may enlarge the interval of a part (componentAim)
     const loc = STS.rules.resolveHitLocation(t.composition, STS.data.weapons[p.weaponType].componentAim, world.random());
@@ -78,7 +78,11 @@
     if (blooming && (outcome === 'damaged' || outcome === 'disabled')) sim.harmInBloom(world, t.id, outcome);
     else if (outcome) sim.setCondition(world, t.id, OUTCOME_TO_CONDITION[outcome]);   // refuses a repeat (Damaged on Damaged); emits ConditionChanged when it changes
     if (outcome === 'destroyed') explode(world, t, 'explosion');                  // 8.10.9
+    sim.recordHit(world, p, t, outcome || 'no damage');
+    noteHit(world, p, t);
   }
+  /** The shooter's own count of its hits (mind/markers.js); not there when the simulation runs without the decision engine. */
+  const noteHit = (world, p, target) => { if (STS.mind && STS.mind.noteHit) STS.mind.noteHit(world, p.shooterId, target); };
 
   // ---------- explosions and their danger zones (8.10.9) ----------
   /** Is an object of radius objRadius at (x, y) inside the zone of radius zoneRadius around centre? Touching counts. */
@@ -112,7 +116,7 @@
     for (const o of others) {
       if (o.condition === 'destroyed' || !insideZone(c, largeRadius, o.x, o.y, o.radius)) continue;
       o.blast.push({ at: world.time, visUntil: world.tick + Math.round(dz.visibilityDuration / world.dt), aimUntil: world.tick + Math.round(dz.aimDuration / world.dt) });
-      for (const w of o.weapons) if (w.state === 'aiming') {
+      for (const w of o.weapons) if (w.aimRemaining > 0) {                     // also an aim running beside a cooldown
         const extra = w.aimRemaining * dz.aimIncrease;
         w.aimRemaining += extra; w.aimTotal += extra;                             // the whole aim is longer by the same amount
       }

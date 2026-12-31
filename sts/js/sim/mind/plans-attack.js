@@ -68,6 +68,21 @@
   }
   Object.assign(mind, { scoreChoices });
 
+  /* Ceasefire: every task of the weapon group ends, and with it the orders those tasks gave. Manual orders are left alone (no task). */
+  const queueOf = (craft, groupId) => craft.mind.tasks['weaponGroup:' + groupId] || [];
+  function planCeasefire(task, ctx) {
+    const go = queueOf(ctx.me, ctx.group.id).length > 0;
+    return { kind: 'hold', items: [], bestId: null, score: 0, instant: true, vetoed: !go, payload: go ? { kind: 'ceasefire' } : null };
+  }
+  /** Over at once: the task has no action of its own, so it counts as completed. */
+  function startCeasefire(world, craft, inst) { inst.actionEnd = 'completed'; return true; }
+  const rechargingWhileFiring = ctx => {
+    const craft = ctx.world.byId.get(ctx.craft.id);
+    return !!craft.mind.recharging && mind.groupsOf(craft).some(g => g.kind === 'weapon' && queueOf(craft, g.id).length > 0);
+  };
+  mind.registerInputs({ 'craft.rechargingWhileFiring': { type: 'bool', read: rechargingWhileFiring } });
+  mind.registerPlanners({ ceasefire: { component: 'weaponGroup', plan: planCeasefire, start: startCeasefire } });
+
   mind.registerSets({ enemiesInRadius: ctx => ctx.enemies, chargeableAllies: ctx => ctx.allies.filter(a => mind.suppliable(a) && a.energyFraction < 1) });
   mind.starters.attack = start;
   mind.registerPlanners({ attackTarget: { component: 'weaponGroup', plan, start } });

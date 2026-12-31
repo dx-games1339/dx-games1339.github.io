@@ -80,8 +80,8 @@
     c.offlineUntil = world.tick + Math.round(ENERGY().offlineSeconds / world.dt);
     c.wasOffline = true;
     for (const w of c.weapons) sim.cancelCharge(world, c, w, 'offline');
-    for (const w of c.weapons) if (w.state === 'aiming' || w.state === 'ready') { w.state = 'idle'; w.aimRemaining = 0; }   // the aim is lost, the target kept
-    for (const w of c.weapons) w.aimed = false;                                // a weapon in cooldown loses it too
+    for (const w of c.weapons) if (w.state === 'aiming' || w.state === 'ready') { w.state = 'idle'; }   // the aim is lost, the target kept
+    for (const w of c.weapons) { w.aimed = false; w.aimRemaining = 0; }                                // a weapon in cooldown loses it too
     world.events.emit('CraftOffline', { craftId: c.id, until: c.offlineUntil });
   }
 

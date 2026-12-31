@@ -4540,6 +4540,62 @@
       const before = S.snapshot(w); card(w).list.length; return eq([S.snapshot(w) === before, w.events.drain().length].join(), 'true,0'); });
   });
 
+  groups.push(({ g, t, eq, ED }) => {
+    g('Shared Home marker, counted dead and Ceasefire');
+    const M = () => STS.mind;
+    const task = id => Object.assign({ id }, STS.data.decisions.tasks[id]);
+    const homes = w => w.markers.filter(m => m.type === 'supplyHome');
+    const ctxOf = (w, c) => Object.assign(M().snapshot(w, c), { me: c });
+    const run = (w, c, def, component) => { const ctx = ctxOf(w, c);
+      return M().placeTask(w, c, def, component, M().lookup('planners', def.action.type).plan(def, ctx, w, () => {}).payload).inst; };
+    const attack = (w, c) => M().placeTask(w, c, task('attackTarget'), 'weaponGroup:G1', { kind: 'attack', groupId: 'G1', targetId: 'e', range: null });
+    const cease = (w, c) => M().placeTask(w, c, task('ceasefire'), 'weaponGroup:G1', { kind: 'ceasefire' });
+    /** A Delivery that sets off from beside its Team generator. */
+    const supply = (genX = 1060) => {
+      const w = ED.world([{ id: 'sup', team: 0, x: 1000, y: 1500, hull: 'bastion', eq: ['energy_converter'], role: 'supplyDelivery' },
+        { id: 'gen', team: 0, x: genX, y: 1500, hull: 'bastion', eq: ['energy_converter'], role: 'supplyGenerator' }]);
+      const sup = w.byId.get('sup'), gen = w.byId.get('gen');
+      M().addMarker(w, sup, 'team', [0, 0], { targetId: 'gen' });
+      sup.mind.supplyZoneId = M().addMarker(w, sup, 'supplyZone', [2200, 1500], { range: 120, lifetime: 900, assignees: ['sup'] }).id;
+      run(w, sup, task('moveToSupply'), 'hull');
+      return { w, sup, gen };
+    };
+    const hop = (s, x) => M().placeTask(s.w, s.gen, task('closeInHop'), 'hull', { kind: 'move', point: [x, 1500] });
+
+    t('a Team generator standing at the Home marker is assigned to it, a distant one is not', () =>
+      eq([supply(), supply(1500)].map(s => homes(s.w)[0].assignees.join(' ')).join(), 'sup gen,sup'));
+    t('a generator that hops away clears the Home marker; the mission goes on and no new one appears', () => { const s = supply(); hop(s, 1600);
+      const gone = homes(s.w).length; run(s.w, s.sup, task('moveToSupply'), 'hull');
+      return eq([gone, homes(s.w).length, !!s.sup.mind.mission].join(), '0,0,true'); });
+    t('a delivery whose Home marker was cleared is still marked once the supply markers are over', () => { const s = supply(); hop(s, 1600);
+      s.w.markers = s.w.markers.filter(m => m.type !== 'supplyZone'); s.sup.mind.mission.delivery = [2200, 1500]; s.sup.mind.mission.given = 50; ED.run(s.w, 1);
+      return eq([s.sup.mind.mission, s.w.markers.filter(m => m.type === 'supplyDelivered').map(m => m.value).join()].join(), ',50'); });
+
+    const fight = (eq0 = ['c1_cannon']) => {
+      const w = ED.world([{ id: 'a', team: 0, x: 1000, y: 1500, eq: eq0, role: 'frontline' }, { id: 'b', team: 0, x: 1000, y: 1700, eq: ['c1_cannon'], role: 'frontline' },
+        { id: 'e', team: 1, x: 1400, y: 1500 }]);
+      return { w, a: w.byId.get('a'), b: w.byId.get('b'), e: w.byId.get('e') };
+    };
+    const hits = (s, n) => { for (let i = 0; i < n; i++) M().noteHit(s.w, 'a', s.e); };
+    const marks = s => s.w.markers.filter(m => m.type === 'countedDead');
+    t('the sixth hit on an enemy that is no longer intact marks it for 1200 s, once', () => { const s = fight(); STS.sim.setCondition(s.w, 'e', 'damaged');
+      hits(s, 5); const early = marks(s).length; hits(s, 3);
+      const m = marks(s)[0]; return eq([early, marks(s).length, m.targetId, Math.round((m.deadlineTick - m.placedTick) * s.w.dt)].join(), '0,1,e,1200'); });
+    t('an intact enemy is never marked', () => { const s = fight(); hits(s, 20); return eq(marks(s).length, 0); });
+    const dead = s => { STS.sim.setCondition(s.w, 'e', 'damaged'); hits(s, 6); };
+    t('a marked enemy is no enemy to its allies and still counts for danger zones', () => { const s = fight(); dead(s);
+      const ctx = ctxOf(s.w, s.b); return eq([ctx.enemies.length, ctx.crafts.some(c => c.id === 'e')].join(), '0,true'); });
+    t('an attack task on a marked enemy ends', () => { const s = fight(); attack(s.w, s.b); ED.run(s.w, 1);
+      const before = s.b.mind.tasks['weaponGroup:G1'].length; dead(s); ED.run(s.w, 1);
+      return eq([before, s.b.mind.tasks['weaponGroup:G1'].length, s.b.weapons[0].target].join(), '1,0,'); });
+    t('Ceasefire ends the attack task and drops the target', () => { const s = fight(); attack(s.w, s.a);
+      const before = s.a.weapons[0].target; cease(s.w, s.a);
+      return eq([before, s.a.weapons[0].target, s.a.mind.tasks['weaponGroup:G1'].length].join(), 'e,,0'); });
+    t('a recharging craft with a weapon on a target chooses Ceasefire', () => { const s = fight(); attack(s.w, s.a);
+      s.a.energy = 0.1 * s.a.energyMax; s.a.mind.recharging = true;
+      const tr = M().think(s.w, s.a); return eq([tr.winnerGoalId, tr.placed && tr.placed.taskId].join(), 'powerManagement,ceasefire'); });
+  });
+
   STS.tests.ed = ED;
   STS.tests.extra = (STS.tests.extra || []).concat(groups.map(fn => h => fn(Object.assign({ ED }, h))));
 

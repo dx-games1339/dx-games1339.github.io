@@ -98,11 +98,33 @@
   }
   sim.postSteps.push(updateTeams);
 
+  /* Counted dead. A craft counts its own hits on each enemy (craft.mind.hits), shield hits included. From presumedDeadHits on, it
+     marks the enemy if that one is visibly no longer intact, so a healthy ship behind its shield is never counted. While the mark
+     lasts, its side leaves that enemy out of the enemies it can see; danger zones still hold it. Automatic: it costs no decision. */
+  const DEAD = 'countedDead';
+  const countedDead = (world, side, id) => world.markers.some(m => m.type === DEAD && m.side === side && m.targetId === id && world.tick < m.deadlineTick);
+  /** Every projectile hit that reaches a craft (damage.js). */
+  function noteHit(world, shooterId, target) {
+    const c = world.byId.get(shooterId);
+    if (!c || !c.mind || c.team === target.team || !sim.canThink(c) || sim.isOffline(world, c)) return;
+    const count = c.mind.hits[target.id] = (c.mind.hits[target.id] || 0) + 1;
+    if (count < mind.num(c, 'c:presumedDeadHits') || target.condition === 'intact' || target.condition === 'destroyed' || countedDead(world, c.team, target.id)) return;
+    addMarker(world, c, DEAD, [target.x, target.y], { targetId: target.id, range: mind.data().markerTypes[DEAD].range, assignees: [c.id] });
+  }
+  /** The mark stays on its craft; it goes when the craft is destroyed. */
+  function followDead(world) {
+    for (const m of world.markers.filter(x => x.type === DEAD)) {
+      const t = world.byId.get(m.targetId);
+      if (!t || t.condition === 'destroyed') removeMarker(world, m); else m.pos = [t.x, t.y];
+    }
+  }
+  sim.postSteps.push(followDead);
+
   const ofType = type => ctx => ctx.markers.filter(m => m.type === type);
   const distantOfType = type => ctx => ctx.distantMarkers.filter(m => m.type === type);
   mind.registerSets({ distantMarkers: ctx => ctx.distantMarkers, distantSafeMarkers: distantOfType('scoutedSafe'),
     distantPositionMarkers: distantOfType('takePosition'), distantPowerDrawMarkers: distantOfType('powerDraw') });
   mind.registerSets({ safeMarkers: ofType('scoutedSafe'), positionMarkers: ofType('takePosition'), knownPowerDrawMarkers: ofType('powerDraw'),
     powerDrawMarkers: ctx => ctx.markers.filter(m => m.type === 'powerDraw' && m.assignees.includes(ctx.craft.id)) });
-  Object.assign(mind, { assignMarker, markerName, addMarker, removeMarker, knownMarkers, distantMarkers, editableMarker, modifyMarker, clearMarker, expireMarkers });
+  Object.assign(mind, { noteHit, countedDead, assignMarker, markerName, addMarker, removeMarker, knownMarkers, distantMarkers, editableMarker, modifyMarker, clearMarker, expireMarkers });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

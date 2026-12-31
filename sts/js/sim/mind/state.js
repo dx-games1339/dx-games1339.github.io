@@ -74,7 +74,7 @@
     const settings = settingsOf(craft);
     const tasks = { hull: [], marker: [], power: [] };
     for (const g of groupsOf(craft)) tasks['weaponGroup:' + g.id] = [];
-    craft.mind = { role: roleId, settings, recharging: false, tasks, uid: 0, lastContact: null, lastMarkAt: null, lastGoalId: null, traces: [], traceSeq: 0, ended: [],
+    craft.mind = { role: roleId, settings, recharging: false, tasks, uid: 0, lastContact: null, lastMarkAt: null, lastGoalId: null, traces: [], traceSeq: 0, ended: [], hits: {},
       assumedEnemyPos: [craft.x < world.width / 2 ? world.width : 0, STS.mapdef.hashUnit(world.seed + ':' + craft.id) * world.height], due: false };   // D10
     return craft.mind;
   }
@@ -114,7 +114,8 @@
     const self = viewOf(world, craft, craft);
     const crafts = world.crafts.filter(o => o !== craft && o.condition !== 'destroyed').map(o => viewOf(world, craft, o));
     const near = crafts.filter(o => dist(o.pos, self.pos) <= radius);
-    const enemies = near.filter(o => o.team !== craft.team), allies = near.filter(o => o.team === craft.team);
+    // an enemy its side has counted dead is no enemy here; it stays in crafts, which the danger zones read
+    const enemies = near.filter(o => o.team !== craft.team && !mind.countedDead(world, craft.team, o.id)), allies = near.filter(o => o.team === craft.team);
     const weights = mind.data().numbers.supportWeight.map((p, i) => [num('c:supportWeight/' + i + '/0'), num('c:supportWeight/' + i + '/1')]);
     const total = list => list.reduce((s, o) => s + o.strength * mind.curve(weights, dist(o.pos, self.pos)), 0);
     const own = self.strength + total(allies), foe = total(enemies);

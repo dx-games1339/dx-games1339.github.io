@@ -159,7 +159,8 @@
   function weaponActivity(c, w, def, odds) {
     if (w.state === 'aiming') return activity('aiming', 1 - fraction(w.aimRemaining, w.aimTotal), w.aimRemaining);
     if (w.state === 'charging') return activity('charging', 1 - fraction(w.chargeRemaining, def.chargeTime), w.chargeRemaining);
-    if (w.state === 'cooldown') return activity('cooling', fraction(w.cooldown, def.cooldown), w.cooldown);
+    if (w.state === 'cooldown') return Object.assign(activity('cooling', fraction(w.cooldown, def.cooldown), w.cooldown),
+      w.aimRemaining > 0 ? { aim: { fraction: 1 - fraction(w.aimRemaining, w.aimTotal), seconds: w.aimRemaining } } : {});   // aiming beside the cooldown
     if (w.state !== 'ready' || !odds) return activity('idle');
     const reason = sim.holdReason(c, w, def, odds);
     return activity(reason ? 'hold' : 'ready', 1, null, reason);

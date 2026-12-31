@@ -490,6 +490,23 @@
         25
        ]
       ]
+     },
+     {
+      "id": "aimLost",
+      "label": "Throws away a finished aim",
+      "kind": "curveOf",
+      "input": "obj.discardedAimTime",
+      "points": [
+       [
+        20,
+        0
+       ],
+       [
+        50,
+        -10
+       ]
+      ],
+      "whenMissing": 0
      }
     ]
    }
@@ -936,19 +953,20 @@
         -100
        ],
        [
-        -1,
-        -20
-       ],
-       [
-        0,
-        40
-       ],
-       [
         100,
-        60
+        50
        ]
       ],
-      "whenMissing": 0
+      "whenMissing": 0,
+      "scaleBy": "craft.caution"
+     },
+     {
+      "id": "safetyAggression",
+      "label": "Aggression: flat",
+      "kind": "flat",
+      "input": "always",
+      "value": 5,
+      "scaleBy": "craft.aggression"
      },
      {
       "id": "behind",
@@ -1112,6 +1130,23 @@
         30
        ]
       ]
+     },
+     {
+      "id": "aimLost",
+      "label": "Throws away a finished aim",
+      "kind": "curveOf",
+      "input": "obj.discardedAimTime",
+      "points": [
+       [
+        20,
+        0
+       ],
+       [
+        50,
+        -10
+       ]
+      ],
+      "whenMissing": 0
      }
     ]
    }
@@ -1466,6 +1501,23 @@
         30
        ]
       ]
+     },
+     {
+      "id": "aimLost",
+      "label": "Throws away a finished aim",
+      "kind": "curveOf",
+      "input": "obj.discardedAimTime",
+      "points": [
+       [
+        20,
+        0
+       ],
+       [
+        50,
+        -10
+       ]
+      ],
+      "whenMissing": 0
      }
     ]
    }

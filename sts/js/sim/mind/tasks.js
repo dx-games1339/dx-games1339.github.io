@@ -155,7 +155,7 @@
   mind.registerCancels({
     hitsByGroup: { reason: 'completed', test: (inst, craft, world, args) => inst.hits >= args.n },
     targetGone: { reason: 'cancelled', test: (inst, craft, world) => {
-      const t = target(world, inst); return !t || (t.team === craft.team && !mind.suppliable(t)); } },
+      const t = target(world, inst); return !t || (t.team === craft.team ? !mind.suppliable(t) : mind.countedDead(world, craft.team, t.id)); } },
     targetOutsideRadius: { reason: 'cancelled', test: (inst, craft, world) => {
       const t = target(world, inst); return !!t && Math.hypot(t.x - craft.x, t.y - craft.y) > inst.radius; } },
     recharged: { reason: 'completed', test: (inst, craft) => energy(craft) >= mind.numAs(craft, inst.role, 'c:energyResume') },

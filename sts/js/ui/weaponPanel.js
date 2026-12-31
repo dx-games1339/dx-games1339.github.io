@@ -57,6 +57,13 @@
     text(row.chance, a.note !== undefined ? a.note : a.chance === null ? '' : 'hit ' + Math.round(a.chance) + '%');
     const width = (100 * fraction).toFixed(2) + '%';
     if (width !== row.width) row.fill.style.width = row.width = width;
+    // the aim that runs beside a cooldown, under it
+    if (row.aim.hidden !== !a.aim) row.aim.hidden = !a.aim;
+    if (a.aim) {
+      const left = Math.max(0, a.aim.seconds - ahead), share = a.aim.seconds > 0 ? left / a.aim.seconds : 0;
+      text(row.aimSecs, (Math.ceil(left * 10 - 1e-6) / 10).toFixed(1) + ' s');
+      row.aimFill.style.width = (100 * (1 - (1 - a.aim.fraction) * share)).toFixed(2) + '%';
+    }
   }
 
   const defOf = (kind, type) => (kind === 'weapon' ? STS.data.weapons : STS.data.devices)[type];
@@ -124,10 +131,14 @@
     function makeCard(id, interactive) {
       const group = h('b', { class: 'wg-group' }), target = h('span'), order = h('div', { class: 'wg-order' }), name = h('div', { class: 'wg-name' });
       const phase = h('span', { class: 'wg-phase' }), secs = h('span', { class: 'wg-secs' }), chance = h('span', { class: 'wg-chance' }), fill = h('i');
+      const aimSecs = h('span', { class: 'wg-secs' }), aimFill = h('i');
+      const aim = h('div', { class: 'wg-aim' }, h('div', { class: 'wg-readout' }, h('span', { class: 'wg-phase' }, PHASE.aiming), aimSecs),
+        h('div', { class: 'wg-bar', 'aria-hidden': 'true' }, aimFill));
+      aim.hidden = true;
       const state = h('div', { class: 'wg-state' }, h('div', { class: 'wg-readout' }, phase, secs, chance),
-        h('div', { class: 'wg-bar', 'aria-hidden': 'true' }, fill));                              // the words say what the bar shows
+        h('div', { class: 'wg-bar', 'aria-hidden': 'true' }, fill), aim);                         // the words say what the bars show
       const node = h('section', { class: 'wg', 'data-part': id, tabindex: '0' }, h('h3', { class: 'wg-head' }, group, target), order, name, state);
-      const card = { el: node, group, target, order, name, state, phase, secs, chance, fill, width: '', btn: null, uid: null, tip: null,
+      const card = { el: node, group, target, order, name, state, phase, secs, chance, fill, aim, aimSecs, aimFill, width: '', btn: null, uid: null, tip: null,
         bay: interactive ? STS.ui.createHangarSections(teamName, edit, open) : null };
       card.detach = STS.ui.tooltip.attach(node, () => [
         h('b', null, card.tip.title),

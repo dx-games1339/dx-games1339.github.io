@@ -23,6 +23,7 @@
   add('bool', [], `
     always|Always
     craft.recharging|The craft is recharging
+    craft.rechargingWhileFiring|The craft is recharging while a weapon group still has an attack task
     craft.inDanger|The craft is in imminent danger
     craft.inDangerZone|The craft is inside the danger zone of another craft that was recently shot at
     craft.bloomImminent|The craft is in, or heading into, a Reactor Bloom's danger zone
@@ -136,6 +137,7 @@
   add('bool', [], 'craft.canHuntRival|Enemy artillery is worth hunting', { 'craft.canHuntRival': { settings: ['concernEnergy', 'rivalRangeFraction', 'rivalCostRatio', 'direCostBalance'] } });
   add('bool', ['ship'], 'obj.artilleryRival|Candidate: enemy artillery', { 'obj.artilleryRival': { settings: ['rivalRangeFraction', 'rivalCostRatio'] } });
   add('number', ['ship'], `
+    obj.discardedAimTime|Candidate: aim time of a finished aim it would throw away
     obj.stationDistance|Candidate: distance from the craft’s station
     obj.targetCostShare|Candidate: cost against the preferred cost
     obj.cheapness|Candidate: shortfall from the preferred cost`, { 'obj.targetCostShare': { settings: ['preferredTargetCost'] }, 'obj.cheapness': { settings: ['preferredTargetCost'] } });
@@ -262,6 +264,7 @@
   planner('hopTowardSupply', 'hull', 'Hop towards allies or a supply marker', { fields: sampled, optional: { positiveOnly: 'flag' } });
   planner('moveFromDangerZones', 'hull', 'Fly out of danger zones', { fields: { samples: 'samples', pointFactors: 'points' } });
   planner('holdPosition', 'hull', 'Stand still');
+  planner('ceasefire', 'weaponGroup', 'Drop the target and end the group\u2019s tasks');
   planner('keepDistanceFromNearestEnemy', 'hull', 'Keep distance from the best scored enemy', { fields: { candidateFactors: 'crafts' } });
   planner('keepDistanceFromEnergySource', 'hull', 'Keep distance from an energy source in a supply area', { fields: { candidateFactors: 'crafts' } });
   planner('closeToAlly', 'hull', 'Close in on the best scored ally to charge it', { fields: { candidateFactors: 'crafts' } });
@@ -285,7 +288,7 @@
   // ---------- cancel rules: `component` limits where the rule can work (it reads the order's target) ----------
   const cancel = (id, label, more) => { cancels[id] = Object.assign({ label, args: {} }, more); };
   cancel('hitsByGroup', 'After a number of hits', { component: 'weaponGroup', args: { n: { count: true } } });
-  cancel('targetGone', 'The target is destroyed, or is an ally that is Damaged or Disabled', { component: 'weaponGroup' });
+  cancel('targetGone', 'The target is destroyed, is an enemy counted dead, or is an ally that is Damaged or Disabled', { component: 'weaponGroup' });
   cancel('targetOutsideRadius', 'The target left the radius', { component: 'weaponGroup' });
   cancel('recharged', 'Recharged');
   cancel('chargedTo98', 'Charged up');

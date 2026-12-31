@@ -33,6 +33,8 @@
       : group.conv.target;                                                              // converters feed allies
     const queue = craft.mind.tasks['weaponGroup:' + group.id] || [];
     return Object.assign({}, ctx, { group: { id: group.id, kind: group.kind, target,
+      aimed: group.kind === 'weapon' ? ready(craft, group).filter(w => w.target != null && (w.aimed || w.state === 'ready' || w.state === 'charging'))
+        .map(w => ({ target: w.target, aimTime: STS.data.weapons[w.type].aimTime })) : [],
       queuedTargets: queue.map(t => t.payload && t.payload.targetId).filter(id => id != null),
       allFiring: group.kind === 'weapon' && target != null && ready(craft, group).every(w => w.state === 'aiming' || w.state === 'charging' || w.state === 'cooldown'),
       hasPoweredWeapon: group.devices.some(d => sim.weaponUsable(craft, d)),
@@ -53,6 +55,8 @@
     'point.pathEnemyDistance': number(ctx => nearest(ctx, e => segmentDist(ctx.craft.pos, ctx.point, e.pos))),
     'point.allyCentroidDistance': number(ctx => ctx.allyCentroid ? dist(ctx.point, ctx.allyCentroid) : null),
     'obj.distance': number(ctx => ctx.distToCandidate),
+    // the longest base aim time among the finished aims that taking this candidate would throw away
+    'obj.discardedAimTime': number(ctx => Math.max(0, ...(ctx.group ? ctx.group.aimed : []).filter(a => a.target !== ctx.candidate.id).map(a => a.aimTime))),
     'obj.hullCost': number(ctx => ctx.candidate.hullCost),
     'obj.shipCost': number(ctx => ctx.candidate.cost),
     'obj.transferRate': number(ctx => ctx.candidate.transferRate ?? null),        // only a converter has one

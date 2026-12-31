@@ -760,6 +760,8 @@ body:has(.screen.battle) { overflow: hidden; overscroll-behavior: none; }       
 .wg-state[data-phase="hold"] .wg-phase { color: #ff6b6b; }
 .wg-state:is([data-phase="idle"], [data-phase="aboard"], [data-phase="off"], [data-phase="lost"], [data-phase="offline"], [data-phase="jumping"], [data-phase="switching"]) .wg-phase { color: var(--dim); }
 .wg-state:is([data-phase="aboard"], [data-phase="off"], [data-phase="lost"], [data-phase="offline"], [data-phase="jumping"], [data-phase="switching"]) .wg-bar { background: var(--line-hi); }
+.wg-aim { margin-top: .2rem; }
+.wg-state .wg-aim i { background: var(--ink); }
 @media (pointer: coarse) { .wg .btn { min-height: 44px; } }
 /* weapon groups of a scenario ship */
 .wgroups { display: grid; gap: .4rem; margin-top: .2rem; }

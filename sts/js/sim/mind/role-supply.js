@@ -92,7 +92,7 @@
   /** A marker of the mission, at pos, for the craft itself; its size is the craft's own numbers <action>/<name>Range and Lifetime. */
   function missionMarker(world, craft, role, type, pos, action, name, value) {
     const a = k => mind.numAs(craft, role, 'a:' + action + '/' + name + k);    // role: the one the task was decided under
-    mind.addMarker(world, craft, type, pos, { range: a('Range'), lifetime: a('Lifetime'), value, assignees: [craft.id] });
+    return mind.addMarker(world, craft, type, pos, { range: a('Range'), lifetime: a('Lifetime'), value, assignees: [craft.id] });
   }
   const goTo = type => (task, ctx, world) => {
     const m = ownMarker(world, me(ctx), type);
@@ -100,12 +100,13 @@
       payload: m ? { kind: 'move', point: m.pos.slice() } : null };
   };
 
-  /** Setting off drops the Home marker where the craft stands, unless it has one, and starts the tally. */
+  /** Setting off drops the Home marker where the craft stands and starts the tally, once per mission: a mission whose Home marker
+      was cleared does not get a new one on the way. */
   function startToSupply(world, craft, inst) {
     if (!mind.starters.move(world, craft, inst)) return false;
-    if (!ownMarker(world, craft, 'supplyHome')) {
+    if (!craft.mind.mission && !ownMarker(world, craft, 'supplyHome')) {
       craft.mind.mission = { given: 0, delivery: null };
-      missionMarker(world, craft, inst.role, 'supplyHome', [craft.x, craft.y], 'moveToSupplyZone', 'home');
+      shareHome(world, craft, missionMarker(world, craft, inst.role, 'supplyHome', [craft.x, craft.y], 'moveToSupplyZone', 'home'));
     }
     return true;
   }
@@ -134,6 +135,35 @@
     mind.removeMarker(world, home);
     craft.mind.mission = null;
   }
+
+  /* The Home marker is where the Delivery expects its generator to be when it comes back. A Team generator standing inside it at
+     setting off is assigned to it, so that it may clear it when it moves off (only an assigned craft may). */
+  function shareHome(world, craft, home) {
+    for (const id of new Set(teamsOf(world, craft).flatMap(m => m.assignees))) {
+      const o = world.byId.get(id);
+      if (o !== craft && mind.hasTag(o, GENERATOR) && dist([o.x, o.y], home.pos) <= home.range) mind.assignMarker(world, craft, home.id, id);
+    }
+  }
+  /** A move toward allies that ends outside a shared Home marker clears it. */
+  function clearSharedHomes(world, craft, destination) {
+    for (const m of world.markers.filter(x => x.type === 'supplyHome' && x.craftId !== craft.id && x.assignees.includes(craft.id)
+      && dist(destination, x.pos) > x.range)) sim.actions.set(world, craft.id, { type: 'clearMarker', params: { markerId: m.id } });
+  }
+  /** Closing in to charge ends at the kept distance from the ally, on the side the craft comes from. */
+  function closeToAllyDecided(world, craft, inst) {
+    const t = world.byId.get(inst.payload.targetId), d = dist([craft.x, craft.y], [t.x, t.y]);
+    const k = d > 0 ? Math.min(1, inst.payload.distance / d) : 0;
+    clearSharedHomes(world, craft, [t.x + (craft.x - t.x) * k, t.y + (craft.y - t.y) * k]);
+  }
+  /** A mission with nothing left on the map (its Home marker was cleared or ran out, and the supply markers are over) is closed;
+      what was delivered is still marked. */
+  function closeStrandedMission(world, craft) {
+    const mission = craft.mind && craft.mind.mission;
+    if (!mission || ['supplyHome', 'supplyZone', 'supplyArrived'].some(type => ownMarker(world, craft, type))) return;
+    if (mission.delivery) missionMarker(world, craft, craft.mind.role, 'supplyDelivered', mission.delivery, 'moveToHomeMarker', 'delivered', Math.round(mission.given));
+    craft.mind.mission = null;
+  }
+  sim.craftSteps.push(closeStrandedMission);
 
   /* Delivery, Team up: pair with a generator through a Team marker. */
   const GENERATOR = 'generator';
@@ -252,6 +282,7 @@
   /** At the decision of a hop the Closing in mark is renewed, or removed when the hop ends close enough. */
   function hopDecided(world, craft, inst) {
     clearPowerDrawMarks(world, craft);
+    clearSharedHomes(world, craft, inst.payload.point);
     const marker = closeInMarker(world, craft), target = closeInTarget(Object.assign(mind.snapshot(world, craft), { me: craft }));
     if (marker) mind.removeMarker(world, marker);
     if (target && (target.sensed || dist(inst.payload.point, target.pos) > stopAt(craft)))
@@ -453,7 +484,7 @@
   }
 
   mind.registerPlanners({
-    closeToAlly: { component: 'hull', plan: planCloseToAlly },
+    closeToAlly: { component: 'hull', plan: planCloseToAlly, placed: closeToAllyDecided },
     moveAndClearPowerDraw: { component: 'hull', plan: mind.planSampled, start: mind.starters.move, placed: clearPowerDrawMarks },
     pullAwayAndClearPowerDraw: { component: 'hull', plan: planPullAway, start: mind.starters.move, placed: clearPowerDrawMarks },
     hopTowardSupply: { component: 'hull', plan: planHop, start: mind.starters.move, placed: hopDecided },

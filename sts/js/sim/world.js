@@ -102,7 +102,7 @@
       weapons: eq.filter(e => e && e.type === 'weapon').map((e, i) => ({
         id: src.id + '-w' + i, type: e.id, state: 'idle', target: null, aimRemaining: 0, aimTotal: 0, cooldown: 0, chargeRemaining: 0, aimed: false, holdRange: null, minChance: null, ...(groups ? { group: groups[i] } : {})
       })),
-      status: { shots: [], tags: [] },                // what evaluations may remember about the craft; shots: who fired at it, with what (weapons.js recordShot); tags: role tags (mind/state.js)
+      status: { shots: [], hits: [], tags: [] },                // what evaluations may remember about the craft; shots: who fired at it, with what (weapons.js recordShot); tags: role tags (mind/state.js)
       converters: eq.filter(e => e && e.kind === 'converter').map((e, i) => ({ id: src.id + '-cv' + i, type: e.id, state: 'idle', target: null, aimRemaining: 0, halted: null })),
       hangars: eq.filter(e => e && e.kind === 'hangar').map((e, i) => ({   // hangar.js; docs/HANGAR-PLAN.md
         id: src.id + '-h' + i, type: e.id, mode: null, targets: [], points: {}, at: null, cycleLeft: 0, state: 'idle', stored: []

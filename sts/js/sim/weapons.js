@@ -9,7 +9,8 @@
      ready     the aim is finished; the weapon waits until the target is in range and the firing rule allows the shot
      charging  only for a weapon with a chargeTime (D44): chargeRemaining runs down and chargeRate energy per second is used. At the end the hold
                checks run again: the shot leaves, or the charge is lost and the weapon is ready. With chargeTime 0 this state never occurs
-     cooldown  after a shot; at the end of it the weapon is ready again, without a new aim, if it kept the aim (weapon.aimed), else idle
+     cooldown  after a shot; a weapon given another target aims while it cools. At the end it is ready if it has the aim (weapon.aimed),
+               aiming if that aim is still running, else idle
    weapon.aimed (spec 8.2, consecutive shots): set by a shot, cleared by everything that loses the aim (another target or none,
    offline, switched off, disarmed).
    Per tick, per weapon, in this order: drop a dead target, count down cooldown or aim, advance a charge (which may fire), start an aim,
@@ -97,7 +98,8 @@
 
   function startAim(world, c, w, def) {
     const aimTime = STS.rules.aimTime(def, world.random(), aimMultiplier(world, c));   // rolled once per aim
-    w.aimRemaining = aimTime; w.aimTotal = aimTime; w.state = 'aiming';
+    w.aimRemaining = aimTime; w.aimTotal = aimTime;
+    if (w.state !== 'cooldown') w.state = 'aiming';
     world.events.emit('AimStarted', { shooterId: c.id, weaponId: w.id, targetId: w.target, aimTime });
   }
 
@@ -152,6 +154,13 @@
     target.status.shots = target.status.shots.filter(s => s.weaponId !== w.id).concat({
       shooterId: shooter.id, shooterTeam: shooter.team, weaponId: w.id, weaponType: w.type, stats: Object.assign({}, def),
       chance: odds.chance, dist: odds.dist, tick: world.tick, time: world.time });
+  }
+  /** Remember on the target what hit it: one record per weapon with the number of hits; the latest moves to the end. */
+  function recordHit(world, p, target, result) {
+    const shooter = world.byId.get(p.shooterId), old = target.status.hits.find(h => h.weaponId === p.weaponId);
+    target.status.hits = target.status.hits.filter(h => h !== old).concat({
+      shooterId: p.shooterId, shooterTeam: shooter.team, weaponId: p.weaponId, weaponType: p.weaponType,
+      count: old ? old.count + 1 : 1, result, tick: world.tick, time: world.time });
   }
   /** Whether anyone fired at the craft in the last `seconds`. Counted in whole ticks. */
   const shotAtWithin = (world, craft, seconds) => craft.status.shots.some(s => world.tick - s.tick <= Math.round(seconds / world.dt));
@@ -212,12 +221,17 @@
         const usable = sim.weaponUsable(c, w);                                      // switched off or being switched (energy.js)
         if (!usable) cancelCharge(world, c, w, 'switchedOff');
         if (!usable && (w.state === 'aiming' || w.state === 'ready')) { w.state = 'idle'; w.aimRemaining = 0; }   // the aim is lost, the target kept
-        if (!usable) w.aimed = false;                                               // also during a cooldown
-        if (w.state === 'cooldown') { w.cooldown -= dt; if (w.cooldown <= EPS) { w.cooldown = 0; w.state = w.aimed ? 'ready' : 'idle'; } }
+        if (!usable) { w.aimed = false; w.aimRemaining = 0; }                        // also during a cooldown
+        if (w.state === 'cooldown') {                                               // an aim runs beside the cooldown
+          if (w.aimRemaining > 0) { w.aimRemaining -= dt; if (w.aimRemaining <= EPS) { w.aimRemaining = 0; w.aimed = true; } }
+          w.cooldown -= dt;
+          if (w.cooldown <= EPS) { w.cooldown = 0; w.state = w.aimRemaining > 0 ? 'aiming' : w.aimed ? 'ready' : 'idle'; }
+        }
         else if (w.state === 'aiming') { w.aimRemaining -= dt; if (w.aimRemaining <= EPS) { w.aimRemaining = 0; w.state = 'ready'; } }
         if (!usable) continue;                                                      // its cooldown still ran
         if (w.state === 'charging') { stepCharge(world, c, w, def); continue; }     // a lost charge is retried from the next tick on
         if (w.state === 'idle' && w.target) startAim(world, c, w, def);
+        else if (w.state === 'cooldown' && w.target && !w.aimed && !(w.aimRemaining > 0)) startAim(world, c, w, def);
         if (w.state === 'ready') tryFire(world, c, w, def);
       }
     }
@@ -246,5 +260,5 @@
     return { x: p.from.x + (p.to.x - p.from.x) * f, y: p.from.y + (p.to.y - p.from.y) * f };
   }
 
-  Object.assign(sim, { recordShot, shotAtWithin, addVisibility, visibilityOf, shotOdds, cancelCharge, disarm, holdReason, holdsFire, enemyTarget, assignTarget, clearTarget, stepWeapons, stepProjectiles, projectilePosition });
+  Object.assign(sim, { recordHit, recordShot, shotAtWithin, addVisibility, visibilityOf, shotOdds, cancelCharge, disarm, holdReason, holdsFire, enemyTarget, assignTarget, clearTarget, stepWeapons, stepProjectiles, projectilePosition });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

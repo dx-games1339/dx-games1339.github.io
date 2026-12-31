@@ -435,6 +435,7 @@
    "name": "Power management",
    "category": "maintenance",
    "tasks": [
+    "vgCeasefire",
     "vgSpendDown",
     "vgRecharge",
     "vgWait"
@@ -1218,6 +1219,13 @@
        -100
       ]
      ]
+    },
+    {
+     "id": "recharging",
+     "label": "Recharging: fire is held",
+     "kind": "flat",
+     "input": "craft.recharging",
+     "value": -100
     }
    ],
    "action": {
@@ -1810,6 +1818,77 @@
       "weight": 100
      }
     ]
+   }
+  },
+  "vgCeasefire": {
+   "id": "vgCeasefire",
+   "name": "Ceasefire",
+   "category": "maintenance",
+   "component": "weaponGroup",
+   "deadline": "default",
+   "replaces": true,
+   "cancelWhen": [],
+   "factors": [
+    {
+     "id": "save",
+     "label": "Save energy",
+     "kind": "flat",
+     "input": "always",
+     "value": 70
+    },
+    {
+     "id": "notRecharging",
+     "label": "Not recharging",
+     "kind": "flat",
+     "input": "craft.recharging",
+     "value": -100,
+     "not": true
+    },
+    {
+     "id": "noTarget",
+     "label": "No target to drop",
+     "kind": "flat",
+     "input": "group.hasTarget",
+     "value": -100,
+     "not": true
+    },
+    {
+     "id": "converter",
+     "label": "Not a weapon",
+     "kind": "flat",
+     "input": "group.hasConverter",
+     "value": -100
+    },
+    {
+     "id": "enemyNear",
+     "label": "An enemy is near",
+     "kind": "flat",
+     "input": "craft.enemyNear",
+     "value": -25
+    },
+    {
+     "id": "aggression",
+     "label": "Aggression",
+     "kind": "curveOf",
+     "input": "craft.aggression",
+     "points": [
+      [
+       0,
+       15
+      ],
+      [
+       1,
+       0
+      ],
+      [
+       3,
+       -30
+      ]
+     ]
+    }
+   ],
+   "action": {
+    "type": "ceasefire"
    }
   }
  },
