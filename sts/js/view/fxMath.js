@@ -369,15 +369,15 @@
   }
   /** The live markers of one team, or of every team when `team` is null. */
   const overlayMarkers = (world, team) => world.markers.filter(m => world.tick < m.deadlineTick && (team === null || m.side === team))
-    .map(m => ({ id: m.id, team: m.side, onCraft: !!m.onCraft, assignees: m.assignees, x: m.pos[0], y: m.pos[1], range: m.range, name: STS.mind.markerName(m),
+    .map(m => ({ id: m.id, team: m.side, onCraft: !!m.onCraft, assignees: m.assignees, ...(m.pos && { x: m.pos[0], y: m.pos[1] }), range: m.range, name: STS.mind.markerName(m),
       secondsLeft: Math.ceil((m.deadlineTick - world.tick) * world.dt - 1e-9) }));
-  /** The lines of the Team markers among `markers` (from overlayMarkers): between every two living members of a marker,
+  /** The lines of the Team markers among `markers` (from overlayMarkers): between every two living members of a marker that are on the map,
       each pair once however many markers join it. [{ from, to, ids (those markers) }] */
   function teamLinks(world, markers) {
-    const out = new Map(), alive = id => { const c = world.byId.get(id); return !!c && c.condition !== 'destroyed'; };
+    const out = new Map(), onMap = id => { const c = world.byId.get(id); return !!c && c.condition !== 'destroyed' && !c.aboard; };
     for (const m of markers) {
       if (!m.onCraft) continue;
-      const members = m.assignees.filter(alive);
+      const members = m.assignees.filter(onMap);
       members.forEach((from, i) => {
         for (const to of members.slice(i + 1)) {
           const key = [from, to].sort().join(' '), link = out.get(key) || { from, to, ids: [] };

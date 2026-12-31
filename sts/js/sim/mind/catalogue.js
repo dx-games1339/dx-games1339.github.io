@@ -23,7 +23,8 @@
   add('bool', [], `
     always|Always
     craft.recharging|The craft is recharging
-    craft.rechargingWhileFiring|The craft is recharging while a weapon group still has an attack task
+    craft.rechargingWhileFiring|The craft is recharging while a weapon with an attack task is actually shooting
+    craft.shootingDead|A weapon group is on a target its side has counted dead
     craft.inDanger|The craft is in imminent danger
     craft.inDangerZone|The craft is inside the danger zone of another craft that was recently shot at
     craft.bloomImminent|The craft is in, or heading into, a Reactor Bloom's danger zone
@@ -218,11 +219,14 @@
   add('bool', ['ship', 'group'], `
     obj.alreadyTargeted|Candidate: already targeted by this group
     obj.outOfConverterRange|Candidate: out of converter range`);
+  add('bool', ['ship'], 'obj.countedDead|Candidate: counted dead');
   add('number', ['part'], 'obj.energyUpkeep|Part: energy it uses');
   add('number', ['part'], 'obj.transferRate|Part: energy it transfers per second');
 
   add('bool', ['group'], `
     group.hasTarget|Group: has a target
+    group.targetCountedDead|Group: is on a target counted dead
+    group.isShooting|Group: a weapon is actually shooting
     group.allFiring|Group: all weapons are firing
     group.hasPoweredWeapon|Group: a weapon is switched on
     group.hasConverter|Group: is an energy converter
@@ -238,6 +242,7 @@
   set('enemies', 'ship', 'Enemies in the radius');
   set('allies', 'ship', 'Allies in the radius');
   set('enemiesInRadius', 'ship', 'Enemies in the radius (targets)');
+  set('markableEnemies', 'ship', 'Damaged or Disabled enemies not yet counted dead');
   set('chargeableAllies', 'ship', 'Allies that are not full and not Damaged or Disabled');
   set('enemiesShootingMe', 'ship', 'Enemies shooting at this craft');
   set('lowPowerAllies', 'ship', 'Allies low on power and not Damaged or Disabled');
@@ -276,6 +281,7 @@
   planner('attackTarget', 'weaponGroup', 'Attack or charge the best candidate', { fields: { candidates: 'candidates', candidateFactors: 'ships' } });
   planner('attackGoalTarget', 'weaponGroup', 'Attack the target of the goal', { goalTarget: true });
   planner('placeMarker', 'marker', 'Mark the area as scouted');
+  planner('placeDeadMarker', 'marker', 'Mark a knocked out enemy as counted dead', { fields: { candidateFactors: 'crafts' } });
   planner('placeTeamUpMarker', 'marker', 'Team up with the best scored free generator', { fields: { candidateFactors: 'crafts' } });
   planner('placePowerDrawMark', 'marker', 'Place a power draw marker');
   planner('placeInterceptionMarker', 'marker', 'Place an interception marker', { fields: { candidateFactors: 'crafts' } });
@@ -288,7 +294,7 @@
   // ---------- cancel rules: `component` limits where the rule can work (it reads the order's target) ----------
   const cancel = (id, label, more) => { cancels[id] = Object.assign({ label, args: {} }, more); };
   cancel('hitsByGroup', 'After a number of hits', { component: 'weaponGroup', args: { n: { count: true } } });
-  cancel('targetGone', 'The target is destroyed, is an enemy counted dead, or is an ally that is Damaged or Disabled', { component: 'weaponGroup' });
+  cancel('targetGone', 'The target is destroyed, or is an ally that is Damaged or Disabled', { component: 'weaponGroup' });
   cancel('targetOutsideRadius', 'The target left the radius', { component: 'weaponGroup' });
   cancel('recharged', 'Recharged');
   cancel('chargedTo98', 'Charged up');

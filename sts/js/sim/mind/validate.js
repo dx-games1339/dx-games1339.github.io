@@ -161,6 +161,7 @@
       fields(a, at, ['radius'], ['marker', 'ally']);
       if ((a.marker === undefined) === (a.ally === undefined)) bad(at, 'around needs either a marker or an ally');
       if (a.marker !== undefined && !own(d.markerTypes, a.marker)) bad(at, 'unknown marker type ' + show(a.marker));
+      else if (a.marker !== undefined && own(d.markerTypes, a.marker).onCraft) bad(at, 'a marker on a craft has no position: ' + show(a.marker));
       if (a.ally !== undefined && a.ally !== 'needAlly') bad(at, 'unknown ally ' + show(a.ally));
       if (a.ally === 'needAlly') scope.settings.push({ k: 'clusterEnergyShare', at: at + ' (needAlly)' });
       if (!(a.radius === 'marker' && a.marker !== undefined)) number(a.radius, at + ' radius', atLeast(1));

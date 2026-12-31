@@ -313,7 +313,7 @@
         if (m.onCraft) {                                  // no area: every member carries the label, one below another
           const label = m.name + ' \u00b7 ' + m.secondsLeft + ' s', half = g.measureText(label).width / 2;
           for (const id of m.assignees) {
-            const s = !stripped(id) && at(id), p = s && bf.screenOf(s.x, s.y), n = stacked.get(id) || 0;
+            const s = !stripped(id) && !world.byId.get(id).aboard && at(id), p = s && bf.screenOf(s.x, s.y), n = stacked.get(id) || 0;
             if (!p) continue;
             stacked.set(id, n + 1);
             const y = p.y + TEAM_LABEL_DROP + n * 14;

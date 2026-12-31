@@ -17,7 +17,7 @@
 (function (root) {
   'use strict';
   const STS = root.STS = root.STS || {};
-  const FORMAT = 'sts-projectile', VERSION = 1, MAX_EFFECTS = 16;   // MAX_EFFECTS: per phase
+  const FORMAT = 'sts-projectile', VERSION = 1, MAX_EFFECTS = 48;   // MAX_EFFECTS: per phase
   const ALLP = 'pltcx';
   const nR = (key, label, unit, min, max, step, def, sc = ALLP) => ({ key, label, unit, min, max, step, def, sc });
   const sR = (key, label, opts, def, sc = ALLP) => ({ key, label, kind: 'select', opts, def, sc });
@@ -31,6 +31,8 @@
     nR('dur', 'Emission duration (0 = all at once; smoke on a path: 0 = 1 s)', 's', 0, 30, 0.1, 0, 'lcx'),
     sR('taper', 'Emission over the duration', [['even', 'Even'], ['fade', 'Falling linearly to zero']], 'even', 'lcx'),
     nR('rate', smoke ? 'Puffs per second' : 'Particles per second', '/s', 0, 400, 1, 30, 'pt'),
+    ...(smoke ? [] : [sR('per', 'In flight: emit', [['time', 'Per second'], ['distance', 'Per distance flown']], 'time', 't'),
+      nR('perUnit', 'Per distance flown: particles per unit (\u00f7 \u03ba)', '', 0, 8, 0.05, 2, 't')]),
     sR('dir', 'Direction', DIR_OPTS, 'shot'),
     sR('motion', 'Motion', smoke ? MOTION_OPTS.concat([['placed', 'Appear where free flight would end, then drift away from the start']]) : MOTION_OPTS, 'drag'),
     ...(smoke ? [nR('drift', 'Placed motion: drift speed away from the start', 'u/s', 0, 40, 0.1, 3), nR('fadeIn', 'Fade-in when the puff appears (0 = the motion\u2019s usual)', 's', 0, 30, 0.05, 0)] : []),
@@ -72,6 +74,65 @@
     nR('randDist', 'Random position along the ray (share of the puff spacing)', '', 0, 1, 0.05, 1, 'lcx'), nR('randSize', 'Random size (± fraction)', '', 0, 0.9, 0.05, 0.25, 'lcx'),
     nR('randLife', 'Random fade time (± fraction)', '', 0, 0.9, 0.05, 0.25, 'lcx'), nR('randDrift', 'Random drift speed (± fraction)', '', 0, 0.9, 0.05, 0.4, 'lcx'), nR('randPos', 'Start position scatter', 'u', 0, 5, 0.05, 0.3, 'lcx')];
   const TYPES = {
+    comet: { name: 'Neon comet (3D: streams, lightning, corona)', ph: 't', rows: [
+      nR('delay', 'Delay after the shot', 's', 0, 30, 0.1, 0),
+      nR('scale', 'Size (× κ)', '', 0.1, 5, 0.05, 1),
+      nR('length', 'Tail length', 'u', 4, 40, 0.5, 15),
+      nR('offset', 'Head position ahead of the core', 'u', -10, 10, 0.05, 0.45),
+      nR('opacity', 'Opacity', '', 0, 1, 0.05, 1),
+      nR('rate', 'Lightning evolution speed', '', 0, 30, 1, 14),
+      nR('spin', 'Roll around the flight axis', '', -8, 8, 0.1, 0.8),
+      cR('color', 'Energy colour', '#4fa8ff'),
+      cR('headColor', 'Head colour', '#8f7bff'),
+      cR('boltColor', 'Lightning colour', '#ffffff'),
+      nR('streams', 'Wavy streams', '', 0, 10, 1, 4),
+      nR('wave', 'Wave radius', 'u', 0, 4, 0.05, 0.8),
+      nR('beam', 'Hot beam strength', '', 0, 1, 0.05, 0.6),
+      nR('forks', 'Forked lightning', '', 0, 16, 1, 0),
+      nR('bolts', 'Wrapping arcs', '', 0, 16, 1, 0),
+      nR('sparks', 'Sparks', '', 0, 200, 1, 40),
+      nR('mist', 'Mist density (volume)', '', 0, 20, 0.5, 0),
+      nR('corona', 'Corona dome strength', '', 0, 3, 0.05, 1),
+      nR('seed', 'Shape variant', '', 0, 99, 1, 1)] },
+    wake: { name: 'Wake strand (3D: left on the path, cools and breaks up)', ph: 't', rows: [
+      nR('delay', 'Delay after the shot', 's', 0, 30, 0.1, 0), nR('scale', 'Size (× κ)', '', 0.1, 5, 0.05, 1), nR('offset', 'Position ahead of the core', 'u', -10, 10, 0.05, 0),
+      cR('colorHot', 'Colour when new', '#ffffff'), cR('color', 'Colour while cooling', '#d0489f'), cR('colorEnd', 'Colour when old', '#7b3bd0'),
+      nR('width', 'Width when hot', 'u', 0.05, 8, 0.05, 1.15), nR('widthCool', 'Width when cooled', 'u', 0.05, 8, 0.05, 0.3),
+      nR('opacity', 'Opacity when hot', '', 0, 1, 0.01, 1), nR('opacityCool', 'Opacity when cooled', '', 0, 1, 0.01, 0.55),
+      nR('coolTime', 'Time it stays hot', 's', 0.05, 5, 0.05, 0.5), nR('life', 'Lifetime', 's', 1, 30, 0.5, 8),
+      nR('wave', 'Wave size', '×', 0, 8, 0.05, 0.3), nR('waveLength', 'Wave length', '×', 0.2, 6, 0.1, 1.5), nR('writhe', 'Writhe in place', '×', 0, 20, 0.1, 2),
+      nR('curl', 'Curl of the old trail', '×', 0, 8, 0.1, 1), nR('side', 'Side offset (twists round the path)', 'u', -5, 5, 0.01, 0),
+      nR('grain', 'Grain', '', 0, 1, 0.05, 0.4), nR('sharp', 'Edge sharpness', '', 1, 8, 0.5, 3.5),
+      nR('start', 'Starts behind the head (under a neck)', 'u', 0, 40, 0.5, 0),
+      nR('minWidth', 'Least width on screen (0 = off)', 'px', 0, 60, 0.5, 4), nR('seed', 'Shape variant', '', 0, 99, 1, 2)] },
+    bowwave: { name: 'Bow wave (3D: a dome ahead of the shot)', ph: 't', rows: [
+      nR('delay', 'Delay after the shot', 's', 0, 30, 0.1, 0), nR('scale', 'Size (× κ)', '', 0.1, 5, 0.05, 1), nR('offset', 'Position ahead of the core', 'u', -10, 10, 0.05, 0),
+      nR('radius', 'Sphere radius', 'u', 0.2, 12, 0.05, 1.9), nR('ahead', 'Front of the dome ahead', 'u', -10, 10, 0.05, 1.1),
+      nR('strength', 'Strength', '', 0, 3, 0.05, 0.9), nR('opacity', 'Opacity', '', 0, 1, 0.05, 1), cR('color', 'Colour', '#d0a0f0'),
+      nR('pulse', 'Sway back and forth', 'u', 0, 2, 0.01, 0.15), nR('phase', 'Sway phase', '', -6.3, 6.3, 0.1, 0)] },
+    arcs: { name: 'Electric arcs (3D: on the head or left on the path)', ph: 't', rows: [
+      nR('delay', 'Delay after the shot', 's', 0, 30, 0.1, 0), nR('scale', 'Size (× κ)', '', 0.1, 5, 0.05, 1), nR('offset', 'Position ahead of the core', 'u', -10, 10, 0.05, 0),
+      sR('mode', 'Where', [['head', 'Carried on the head'], ['path', 'Left on the path']], 'head'),
+      nR('count', 'On the head: how many', '', 1, 12, 1, 3), nR('spacing', 'On the path: one per distance (0 = none)', 'u', 0, 60, 0.5, 6),
+      nR('length', 'Length', 'u', 1, 20, 0.05, 4.55), nR('life', 'On the path: longest life', 's', 0.1, 3, 0.1, 0.9),
+      nR('rate', 'Changes per second', '/s', 0, 30, 1, 14), nR('wave', 'Waviness', '×', 0, 10, 0.1, 3), nR('blend', 'Blending (0 = jumps, 1 = always flowing)', '', 0, 1, 0.05, 1),
+      nR('thickness', 'Thickness', '×', 0.2, 5, 0.1, 1), nR('minWidth', 'On the path: least width on screen (0 = off)', 'px', 0, 16, 0.2, 2.4),
+      nR('opacity', 'Opacity', '', 0, 1, 0.05, 1), cR('color', 'Core colour', '#ffffff'), cR('glowColor', 'Glow colour', '#e070ff')] },
+    plasmacore: { name: 'Plasma core (3D: a glowing spheroid)', ph: 't', rows: [
+      nR('delay', 'Delay after the shot', 's', 0, 30, 0.1, 0), nR('scale', 'Size (× κ)', '', 0.1, 5, 0.05, 1), nR('offset', 'Position ahead of the core', 'u', -10, 10, 0.05, 0),
+      nR('radius', 'Radius', 'u', 0.05, 8, 0.01, 0.5), nR('stretch', 'Length (× radius)', '×', 0.2, 8, 0.1, 2.3), nR('ahead', 'Centre ahead of the position', 'u', -10, 10, 0.05, -0.35),
+      nR('power', 'Edge falloff', '', 0.1, 6, 0.1, 0.6), nR('strength', 'Strength', '', 0, 3, 0.05, 1), nR('opacity', 'Opacity', '', 0, 1, 0.05, 1), cR('color', 'Colour', '#e58cff')] },
+    neck: { name: 'Hot neck (3D: a short streak carried on the head)', ph: 't', rows: [
+      nR('delay', 'Delay after the shot', 's', 0, 30, 0.1, 0), nR('scale', 'Size (× κ)', '', 0.1, 5, 0.05, 1), nR('offset', 'Position ahead of the core', 'u', -10, 10, 0.05, 0),
+      nR('length', 'Length', 'u', 1, 20, 0.5, 3.5), nR('width', 'Width at the head', 'u', 0.05, 8, 0.05, 1.15), nR('widthEnd', 'Width at the end', 'u', 0.05, 8, 0.05, 0.55),
+      cR('color', 'Colour at the head', '#ffffff'), cR('colorEnd', 'Colour at the end', '#d0489f'), nR('opacity', 'Opacity', '', 0, 1, 0.01, 1),
+      nR('wave', 'Wave size', '×', 0, 8, 0.01, 0.48), nR('waveSpeed', 'Wave flow speed', 'u/s', 0, 60, 0.5, 14), nR('waveLength', 'Wave length', '×', 0.2, 6, 0.1, 1.5),
+      nR('flow', 'Grain flow speed', '', 0, 30, 0.5, 9), nR('grain', 'Grain', '', 0, 1, 0.05, 0.35), nR('sharp', 'Edge sharpness', '', 1, 8, 0.5, 4), nR('seed', 'Shape variant', '', 0, 99, 1, 2)] },
+    wakesparks: { name: 'Wake sparks (3D: left along the path)', ph: 't', rows: [
+      nR('delay', 'Delay after the shot', 's', 0, 30, 0.1, 0), nR('scale', 'Size (× κ)', '', 0.1, 5, 0.05, 1), nR('offset', 'Position ahead of the core', 'u', -10, 10, 0.05, 0),
+      nR('perUnit', 'Sparks per unit flown', '', 0, 8, 0.05, 2), nR('spread', 'Spread', '×', 0, 6, 0.1, 1.5), nR('life', 'Lifetime', 's', 1, 30, 0.5, 10),
+      nR('drift', 'Drift speed', 'u/s', 0, 5, 0.05, 0.15), nR('size', 'Spark size', '×', 0.1, 5, 0.1, 1.2), nR('opacity', 'Opacity', '', 0, 1, 0.05, 1),
+      cR('color', 'Colour', '#ff8a3c'), cR('color2', 'Second colour', '#ff9bd8')] },
     forcewave: { name: 'Force Wave (pushes asteroids away from the shooter)', ph: 'l', rows: [
       nR('delay', 'Start delay', 's', 0, 30, 0.05, 0, 'l'), nR('radius', 'Radius (map units around the shooter)', 'u', 1, 500, 1, 45, 'l'),
       nR('force', 'Force (about how far an asteroid is pushed)', '', 0, 500, 1, 75, 'l')] },
@@ -86,7 +147,8 @@
       nR('time', 'Duration', 's', 0.02, 10, 0.01, 0.2, 'lcx'), nR('inner', 'Inner white flash (× size, 0 = none)', '', 0, 1, 0.05, 0, 'lcx'),
       nR('innerFrom', 'Inner flash: start size (× its end size)', '×', 0, 2, 0.01, 0.5, 'lcx'), nR('innerTime', 'Inner flash: duration (× duration)', '×', 0.1, 2, 0.05, 0.6, 'lcx'),
       nR('capRef', 'Fit to the hull face: reference heat-spot size (0 = no limit)', 'u', 0, 12, 0.05, 0, 'x'),
-      nR('pulse', 'Pulse rate (0 = steady)', '/s', 0, 10, 0.05, 0, 'pt'), nR('pulseMin', 'Smallest pulse size (× size)', '×', 0.05, 1, 0.05, 0.5, 'pt'),
+      nR('pulse', 'Pulse rate (0 = steady)', '/s', 0, 10, 0.05, 0, 'pt'),
+      nR('jitter', 'Size flicker (± share of the size)', '', 0, 1, 0.01, 0, 't'), sR('shape', 'Glow shape', [['soft', 'Soft'], ['tight', 'Small bright middle']], 'soft', 't'), nR('pulseMin', 'Smallest pulse size (× size)', '×', 0.05, 1, 0.05, 0.5, 'pt'),
       nR('tint', 'Mix with the shooter colour', '', 0, 1, 0.05, 0, 't'),
       nR('light', 'Light flash intensity (0 = none)', '', 0, 6, 0.1, 0, 'cx'), nR('lightSize', 'Light radius', 'u', 1, 100, 0.5, 20, 'cx'),
       nR('lightCurve', 'Light fade curve (higher = sharper; timed light only)', '', 0.3, 5, 0.1, 1.6, 'cx'), cR('lightColor', 'Light colour', '#ffffff', 'cx'),
@@ -272,6 +334,85 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
     return fill(T.rows, e, path + '.', errors, defaults(e.type, phase.letter));
   }
 
+  // Saved and imported projectiles may still hold the "neonbolt" effect. Its settings are checked as before and it becomes the effects it was made of.
+  const NEON_RETIRED = ['length', 'trailStart', 'warmWave'];
+  const NEON_ROWS = [
+      nR('delay', 'Delay after the shot', 's', 0, 30, 0.1, 0),
+      nR('scale', 'Size (× κ)', '', 0.1, 5, 0.05, 1),
+      nR('neck', 'Hot neck carried on the head', 'u', 1, 12, 0.5, 3.5),
+      nR('offset', 'Head position ahead of the core', 'u', -10, 10, 0.05, 0.45),
+      nR('opacity', 'Opacity', '', 0, 1, 0.05, 1),
+      nR('rate', 'Lightning changes per second', '/s', 0, 30, 1, 14),
+      nR('bow', 'Bow wave strength', '', 0, 3, 0.05, 1),
+      nR('domeInner', 'Inner dome: sphere radius', 'u', 0.2, 12, 0.05, 1.9),
+      nR('domeOuter', 'Outer dome: sphere radius', 'u', 0.2, 12, 0.05, 2.4),
+      nR('tailWave', 'Neck waviness', '×', 0, 10, 0.1, 3),
+      nR('arcWave', 'Arc waviness', '×', 0, 10, 0.1, 3),
+      nR('arcSmooth', 'Arc blending (0 = jumps, 1 = always flowing)', '', 0, 1, 0.05, 1),
+      nR('waveSpeed', 'Wave flow speed', 'u/s', 0, 60, 0.5, 14),
+      nR('waveLength', 'Wave length', '×', 0.2, 6, 0.1, 1.5),
+      nR('sparkSpread', 'Particle spread', '×', 0, 6, 0.1, 1.5),
+      nR('trailWave', 'Lasting trail waviness', '×', 0, 8, 0.1, 1),
+      nR('trailDrift', 'Lasting trail writhe in place', '×', 0, 20, 0.1, 2),
+      nR('coolTime', 'Time the trail stays hot', 's', 0.05, 5, 0.05, 0.5),
+      nR('minPx', 'Least trail width on screen (0 = off)', 'px', 0, 16, 0.5, 4),
+      nR('arcEvery', 'Arcs left behind: one per distance (0 = none)', 'u', 0, 60, 0.5, 6),
+      nR('arcLife', 'Arc left behind: longest life', 's', 0.1, 3, 0.1, 0.9),
+      nR('trailFade', 'Trail and spark lifetime', 's', 1, 30, 0.5, 10),
+      nR('trailSparks', 'Sparks left per unit flown', '', 0, 8, 0.05, 2),
+      nR('sparkSize', 'Spark size', '×', 0.1, 5, 0.1, 1.2),
+      nR('sparkDrift', 'Spark drift speed after it is left', 'u/s', 0, 5, 0.05, 0.15),
+      cR('color', 'Energy colour', '#d0489f'),
+      cR('headColor', 'Head colour', '#e58cff'),
+      cR('glowColor', 'Glow colour', '#7b3bd0'),
+      cR('hazeColor', 'Haze colour', '#8c2448'),
+      cR('warm', 'Warm streak colour', '#ff8a3c')];
+  // strands: colours (hot, cooling, old: keys of the effect or fixed), width and opacity hot and cooled, least width × minPx, edge, grain, wave, seed, side
+  const NEON_STRANDS = [
+    ['glowColor', 'hazeColor', 'hazeColor', 2.2, 3, 0.16, 0.11, 2.5, 2, 0.5, 0.2, 1, 0],
+    ['#f3b6ff', 'glowColor', 'glowColor', 1.7, 0.7, 0.55, 0.3, 2, 3, 0.75, 0.4, 3, 0],
+    ['#ffffff', 'color', 'glowColor', 1.15, 0.3, 1, 0.55, 1, 3.5, 0.4, 0.3, 2, 0],
+    ['#ffe0a0', 'warm', 'hazeColor', 0.38, 0.18, 0.6, 0.25, 0.6, 3, 0.7, 0.5, 4, 0.28],
+    ['#ffe0a0', 'warm', 'hazeColor', 0.38, 0.18, 0.6, 0.25, 0.6, 3, 0.7, 0.5, 5, -0.28]];
+
+  function neonParts(E) {
+    const colour = c => (c[0] === '#' ? c : E[c]);
+    const part = (type, settings) => {
+      const out = Object.assign(defaults(type, 't'), { delay: E.delay }, type === 'halo' ? null : { offset: E.offset, scale: E.scale }, settings);
+      for (const row of TYPES[type].rows) if (!row.kind) out[row.key] = Math.max(row.min, Math.min(row.max, Math.round(out[row.key] * 1e4) / 1e4));
+      return out;
+    };
+    const arcs = { rate: E.rate, wave: E.arcWave, blend: E.arcSmooth, opacity: E.opacity };
+    return [
+      ...[[0.5, E.headColor, 0.6, 1], [0.74, '#b45cf0', 2, 0.8]].map(([radius, color, power, strength]) => part('plasmacore', { radius, color, power, strength, opacity: E.opacity })),
+      ...[['#d0a0f0', E.domeInner, 0.9], ['#b04a90', E.domeOuter, 0.6]].map(([color, radius, strength], i) =>
+        part('bowwave', { color, radius, strength: strength * E.bow, ahead: 1.1 + i * 0.75, pulse: 0.15, phase: -1.5 * i, opacity: E.opacity })),
+      ...[['#ffffff', 'color', 1.15, 0.55, 1, 9, 4, 0.35, 0.16, 2], ['#f3b6ff', 'glowColor', 1.7, 0.9, 0.55, 6, 3, 0.8, 0.2, 3]].map(([hot, end, width, widthEnd, a, flow, sharp, grain, amp, seed]) =>
+        part('neck', { color: hot, colorEnd: E[end], length: E.neck, width, widthEnd, opacity: a * E.opacity, flow, sharp, grain, seed, wave: amp * E.tailWave, waveSpeed: E.waveSpeed, waveLength: E.waveLength })),
+      part('wakesparks', { perUnit: E.trailSparks, spread: E.sparkSpread, life: E.trailFade, drift: E.sparkDrift, size: E.sparkSize, color: E.warm }),
+      ...NEON_STRANDS.map(([hot, color, old, width, widthCool, a0, a1, px, sharp, grain, amp, seed, side]) => part('wake', {
+        colorHot: colour(hot), color: colour(color), colorEnd: colour(old), width, widthCool, opacity: a0 * E.opacity, opacityCool: a1 * E.opacity,
+        coolTime: E.coolTime, life: E.trailFade, wave: amp * E.trailWave, waveLength: E.waveLength, writhe: E.trailDrift, curl: E.trailWave,
+        side, sharp, grain, minWidth: px * E.minPx, seed, start: E.neck })),
+      part('arcs', Object.assign({ mode: 'head', count: 3, length: E.neck * 1.3 }, arcs)),
+      part('arcs', Object.assign({ mode: 'path', length: 6, spacing: E.arcEvery, life: E.arcLife, minWidth: E.minPx * 0.6 }, arcs)),
+      // halos ride 0.2 behind the head; they are sized by the shot alone, so the effect's scale goes into them
+      ...[['#e8a8ff', 3.1, 0.95], ['#9a58e0', 6, 0.55], ['#ffffff', 1.9, 0.85], ['#7b3bd0', 11, 0.2]].map(([color, size, opacity]) =>
+        part('halo', { color, colorEnd: color, size: size * E.scale, opacity: opacity * E.opacity, offset: E.offset - 0.2 * E.scale, jitter: 0.1, shape: 'tight' }))];
+  }
+
+  /** A travel list with each neonbolt replaced -> [effect, its place in the list as given]. */
+  function expandNeon(list, path, errors) {
+    return list.reduce((out, e, i) => {
+      if (!isObject(e) || e.type !== 'neonbolt') return out.concat([[e, i]]);
+      const at = path + '[' + i + ']';
+      for (const k of Object.keys(e)) if (k !== 'type' && !NEON_RETIRED.includes(k) && !NEON_ROWS.some(r => r.key === k)) errors.push(at + '.' + k + ': unknown setting of "neonbolt"');
+      const full = {};
+      for (const r of NEON_ROWS) full[r.key] = r.def;
+      return out.concat(neonParts(fill(NEON_ROWS, e, at + '.', errors, full)).map(x => [x, i]));
+    }, []);
+  }
+
   function validate(p) {
     const errors = [], ignored = [];
     const done = value => ({ ok: !errors.length, errors, ignored, value: errors.length ? null : value });
@@ -309,7 +450,8 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
       const list = own(given, phase.key) ? given[phase.key] : [], path = 'phases.' + phase.key;
       if (!Array.isArray(list)) { errors.push(path + ': expected a list'); continue; }
       if (list.length > MAX_EFFECTS) { errors.push(path + ': ' + list.length + ' effects, the limit is ' + MAX_EFFECTS); continue; }
-      value.phases[phase.key] = list.map((e, i) => checkEffect(e, phase, path + '[' + i + ']', errors, smokeV));
+      value.phases[phase.key] = (phase.key === 'travel' ? expandNeon(list, path, errors) : list.map((e, i) => [e, i]))
+        .map(([e, i]) => checkEffect(e, phase, path + '[' + i + ']', errors, smokeV));
     }
     const travel = value.phases.travel;
     if (old && old.intensity !== 0 && p.id !== 'small_cannon' && travel && travel.length < MAX_EFFECTS && !travel.some(e => e && e.type === 'smokelight')) {

@@ -235,7 +235,7 @@
 
   function payloadText(p) {
     if (!p) return '';
-    if (p.kind === 'marker') return (p.markerType ? nameIn('markerTypes', p.markerType) + ' \u2192 ' : '') + (p.point ? at(p.point) : '');
+    if (p.kind === 'marker') return (p.markerType ? nameIn('markerTypes', p.markerType) + ' \u2192 ' : '') + (p.point ? at(p.point) : p.targetId != null ? p.targetId : '');
     if (p.point) return at(p.point);
     if (p.targetId != null) return String(p.targetId);
     if (p.componentIds) return p.componentIds.join(', ') + (p.mode ? ' ' + p.mode : '');
@@ -274,10 +274,10 @@
   /** The craft's team markers that reach into its evaluation radius. */
   function markerRows(world, craft) {
     const radius = craft.mind.settings.evaluationRadius;
-    return world.markers.filter(m => m.side === craft.team && world.tick < m.deadlineTick).map(m => ({ m, d: mind.borderDistance([craft.x, craft.y], m) }))
+    return world.markers.filter(m => m.side === craft.team && world.tick < m.deadlineTick).map(m => ({ m, d: m.onCraft ? 0 : mind.borderDistance([craft.x, craft.y], m) }))
       .filter(x => x.m.onCraft || x.d <= radius).map(({ m, d }) => ({ name: m.id + ' ' + mind.markerName(m),
         meta: 'by ' + m.craftId + ', value ' + m.value + ', range ' + Math.round(m.range) + ' u, assignees: ' + (m.assignees.join(', ') || 'none'),
-        where: m.onCraft ? 'on its members' : d <= 0 ? 'inside' : Math.round(d) + ' u to border', left: ((m.deadlineTick - world.tick) * world.dt).toFixed(1) + ' s left' }));
+        where: m.onCraft ? 'on its craft' : d <= 0 ? 'inside' : Math.round(d) + ' u to border', left: ((m.deadlineTick - world.tick) * world.dt).toFixed(1) + ' s left' }));
   }
 
   /** The actions a queued or ended task ordered, equal ones once; never the task's name. */

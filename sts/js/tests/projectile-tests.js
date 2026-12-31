@@ -17,13 +17,37 @@
     travel: [{ type: 'halo' }, { type: 'ribbon' }], contact: [{ type: 'smoke' }, { type: 'heat' }, { type: 'hole' }], exit: [{ type: 'particles' }] } });
 
   (STS.tests.extra = STS.tests.extra || []).push(({ g, t }) => {
+    g('Old Neon bolt projectiles');
+    const neon = settings => F().validate({ id: 'a', name: 'A', phases: { travel: [Object.assign({ type: 'neonbolt' }, settings), { type: 'smokelight' }] } });
+    t('a neonbolt effect becomes the effects it was made of, keeping what was tuned', () => {
+      const r = neon({ color: '#112233', neck: 5, trailFade: 4, trailSparks: 1, length: 20, warmWave: 3 });
+      if (!r.ok) return r.errors.join('; ');
+      const list = r.value.phases.travel, of = type => list.filter(e => e.type === type);
+      return (!of('neonbolt').length && of('neck').every(e => e.length === 5) && of('wake').every(e => e.life === 4 && e.start === 5) && of('wake').some(e => e.color === '#112233')
+        && of('wakesparks')[0].perUnit === 1 && list[list.length - 1].type === 'smokelight') || JSON.stringify(list);
+    });
+    t('a converted projectile reads back the same, even from settings at their limits', () => {
+      const r = neon({ scale: 5, offset: -10, trailWave: 8, minPx: 16, neck: 12 }), again = r.ok && F().validate(r.value);
+      return (again && again.ok && JSON.stringify(again.value) === JSON.stringify(r.value)) || r.errors.concat(again ? again.errors : []).join('; ');
+    });
+    t('a neonbolt with a setting it never had is still refused', () => !neon({ nonsense: 1 }).ok);
+    g('Flight path');
+    const along = () => { const p = STS.view.createFlightPath(64), d = { x: 1, y: 0, z: 0 }; return { p, to: (x, time) => p.add({ x, y: 0, z: 0 }, d, time, 1, 1) }; };
+    t('a sample is where the shot was, when it was there', () => { const f = along(); for (let i = 0; i <= 10; i++) f.to(i * 2, i); const q = f.p.sample(7, {});
+      return (Math.abs(q.x - 7) < 1e-9 && Math.abs(q.t - 3.5) < 0.31 && q.s === 7) || JSON.stringify(q); });
+    t('points older than the lifetime are dropped', () => { const f = along(); for (let i = 0; i <= 10; i++) f.to(i * 2, i); f.p.expire(10, 3); return (f.p.first > 10 && f.p.first <= 16) || f.p.first; });
+    t('a full path is thinned and still spans the whole flight', () => { const f = along(); for (let i = 0; i <= 400; i++) f.to(i * 3, i);
+      return (f.p.count <= 64 && f.p.first === 0 && Math.abs(f.p.sample(600, {}).x - 600) < 1e-6) || f.p.count + ' ' + f.p.first; });
+    t('strand samples stay at their places as the shot flies on', () => { const f = along(), out = [], places = () => out.slice(1, f.p.strands(out, 200)).map(q => q.s);
+      for (let i = 0; i <= 10; i++) f.to(i, i); const before = places(); f.to(10.7, 11); const after = places();
+      return before.every(s => after.some(x => Math.abs(x - s) < 1e-9)) || JSON.stringify([before.slice(0, 4), after.slice(0, 4)]); });
     g('Projectile format');
     const good = change => { const p = sample(); if (change) change(p); const r = F().validate(p); return r.ok || r.errors.join('; '); };
     // The projectile is refused and one of the reasons holds `reason`.
     const bad = (change, reason) => { const p = sample(); change(p); const r = F().validate(p);
       return (!r.ok && r.value === null && r.errors.some(e => e.includes(reason))) || 'ok=' + r.ok + ': ' + r.errors.join('; '); };
 
-    t('the effect types of the cannons are defined', () => Object.keys(F().TYPES).sort().join() === 'accpart,accum,distortion,distwave,forcewave,halo,heat,hole,laser,lens,lightning,multismoke,particles,rays,ribbon,ring,smoke,smokelight' || Object.keys(F().TYPES).join());
+    t('the effect types of the cannons are defined', () => Object.keys(F().TYPES).sort().join() === 'accpart,accum,arcs,bowwave,comet,distortion,distwave,forcewave,halo,heat,hole,laser,lens,lightning,multismoke,neck,particles,plasmacore,rays,ribbon,ring,smoke,smokelight,wake,wakesparks' || Object.keys(F().TYPES).join());
     t('every default is within its own limits, in every phase the effect may be used in', () => {
       const out = [];
       for (const [type, T] of Object.entries(F().TYPES)) for (const phase of F().PHASES) {
@@ -130,7 +154,7 @@
     const lib = store => STS.projectileLibrary.create({ files: () => STS.projectileFiles, storage: () => store });
     const stored = (...list) => JSON.stringify({ format: 'sts-projectiles', version: 1, projectiles: list });
     const ids = l => l.list().map(x => x.id).join();
-    t('the standard projectiles come from the library', () => (ids(STS.projectiles) === 'c3_artillery,hydra,large_cannon,medium_cannon,riptide,small_cannon' && STS.projectiles.get('small_cannon').name === 'Small Cannon') || ids(STS.projectiles));
+    t('the standard projectiles come from the library', () => (ids(STS.projectiles) === 'c3_artillery,hydra,large_cannon,medium_cannon,neon_5,neon_projectile_1,neon_projectile_2,neon_projectile_3,neon_projectile_4,riptide,small_cannon' && STS.projectiles.get('small_cannon').name === 'Small Cannon') || ids(STS.projectiles));
     t('asteroid impact: C3 artillery breaks rocks into fragments, every other projectile gets contact and exit; the weapon and the Force Wave are its defaults', () => {
       const list = STS.projectiles.list().map(x => STS.projectiles.get(x.id)), c3 = list.find(p => p.id === 'c3_artillery');
       const wave = c3.phases.launch.find(e => e.type === 'forcewave');
@@ -143,7 +167,7 @@
     });
     t('a saved projectile is there for a library loaded later from the same storage', () => {
       const store = memory(), r = lib(store).save(sample()), after = lib(store);
-      return (r.ok && ids(after) === 'c3_artillery,hydra,large_cannon,medium_cannon,riptide,small_cannon,test_shot' && after.get('test_shot').name === 'Test shot') || r.errors.join('; ') || ids(after);
+      return (r.ok && ids(after) === 'c3_artillery,hydra,large_cannon,medium_cannon,neon_5,neon_projectile_1,neon_projectile_2,neon_projectile_3,neon_projectile_4,riptide,small_cannon,test_shot' && after.get('test_shot').name === 'Test shot') || r.errors.join('; ') || ids(after);
     });
     t('Riptide and Hydra are standard projectiles with their Arena effects', () => {
       const got = ['riptide', 'hydra'].map(id => { const p = STS.projectiles.get(id);
@@ -156,16 +180,16 @@
     t('a tuned standard projectile replaces the standard one, and removing it resets it', () => {
       const l = lib(memory()), p = l.get('small_cannon'); p.coreLen = 2; l.save(p);
       const tuned = l.get('small_cannon').coreLen, listed = l.list().length, r = l.remove('small_cannon');
-      return (tuned === 2 && listed === 6 && r.ok && l.get('small_cannon').coreLen === 0.9) || tuned + ' ' + listed + ' ' + r.errors.join();
+      return (tuned === 2 && listed === 11 && r.ok && l.get('small_cannon').coreLen === 0.9) || tuned + ' ' + listed + ' ' + r.errors.join();
     });
     t('a stored projectile that fails the check is skipped, named and kept', () => {
       const store = memory(stored({ id: 'broken_one' }, sample())), l = lib(store), before = ids(l), why = l.problems().join();
       l.save(Object.assign(sample(), { id: 'second' }));
-      return (before === 'c3_artillery,hydra,large_cannon,medium_cannon,riptide,small_cannon,test_shot' && why.includes('broken_one') && store.text.includes('broken_one')) || before + ' | ' + why;
+      return (before === 'c3_artillery,hydra,large_cannon,medium_cannon,neon_5,neon_projectile_1,neon_projectile_2,neon_projectile_3,neon_projectile_4,riptide,small_cannon,test_shot' && why.includes('broken_one') && store.text.includes('broken_one')) || before + ' | ' + why;
     });
     t('storage that cannot be read as a list is not written over', () => {
       const store = memory('{not json'), l = lib(store), r = l.save(sample());
-      return (!r.ok && store.text === '{not json' && l.problems().length === 1 && ids(l) === 'c3_artillery,hydra,large_cannon,medium_cannon,riptide,small_cannon') || store.text;
+      return (!r.ok && store.text === '{not json' && l.problems().length === 1 && ids(l) === 'c3_artillery,hydra,large_cannon,medium_cannon,neon_5,neon_projectile_1,neon_projectile_2,neon_projectile_3,neon_projectile_4,riptide,small_cannon') || store.text;
     });
     t('a save the browser refuses says so', () => {
       const r = lib({ getItem: () => null, setItem() { throw new Error('quota'); } }).save(sample());
@@ -173,7 +197,7 @@
     });
     t('blocked storage leaves the standard projectiles', () => {
       const l = STS.projectileLibrary.create({ files: () => STS.projectileFiles, storage: () => { throw new Error('blocked'); } });
-      return (ids(l) === 'c3_artillery,hydra,large_cannon,medium_cannon,riptide,small_cannon' && !l.save(sample()).ok) || ids(l);
+      return (ids(l) === 'c3_artillery,hydra,large_cannon,medium_cannon,neon_5,neon_projectile_1,neon_projectile_2,neon_projectile_3,neon_projectile_4,riptide,small_cannon' && !l.save(sample()).ok) || ids(l);
     });
 
     g('Managing projectiles');
@@ -198,7 +222,7 @@
     });
     t('renaming keeps the id', () => {
       const l = lib(memory()), id = addTo(l, 'One'), p = l.get(id); p.name = 'Two'; l.save(p);
-      return (l.get(id).name === 'Two' && l.list().length === 7) || ids(l);
+      return (l.get(id).name === 'Two' && l.list().length === 12) || ids(l);
     });
     t('a standard projectile cannot be renamed', () => {
       const l = lib(memory()), p = l.get('small_cannon'); p.name = 'Mine'; l.save(p);
@@ -393,9 +417,9 @@
       negate() { return this.multiplyScalar(-1); }
       addScaledVector(v, k) { this.x += v.x * k; this.y += v.y * k; this.z += v.z * k; return this; }
     }
-    const rig = (K = 2) => {
+    const rig = (K = 2, Color = class {}) => {
       const discs = [], lights = [], slots = [];
-      const player = V().createPhasePlayer({ T: { Vector3: Vec, Color: class {} }, Kat: () => K, Kp: () => K, rmK: () => 1, rndVec: () => new Vec(0, 1, 0), smokeScale: 1,
+      const player = V().createPhasePlayer({ T: { Vector3: Vec, Color }, Kat: () => K, Kp: () => K, rmK: () => 1, rndVec: () => new Vec(0, 1, 0), smokeScale: 1,
         smoke: () => { slots.push({ dead: false }); return slots[slots.length - 1]; }, emit: (h, fn) => fn(), smokeRand: (a, b) => [a, b],
         spawn: (pos, vel, s0, s1, life, color, additive, op, drag, rise, c1, wait) => discs.push({ x: pos.x, speed: vel.length(), s0, s1, life, color, op, wait }),
         flash: (pos, color, amt, distance, dur, curve, quick) => lights.push({ x: pos.x, color, amt, distance, dur, curve, quick }) });
@@ -430,6 +454,27 @@
       alive = false; r.player.step(1);
       return (skipped === 0 && early === 0 && due === 5 && r.discs.length === 5 && r.slots.length === 1 && r.player.pending() === 0) || [skipped, early, due, r.discs.length, r.slots.length].join();
     });
+    // a shot flying along x, stepped `n` times over `time` seconds
+    const flown = (settings, n, time, speed = 100) => {
+      class Tint { clone() { return new Tint(); } lerp() { return this; } multiplyScalar() { return this; } }
+      const r = rig(2, Tint); let x = 0; r.ctx.pos = () => new Vec(x, 0, 0);
+      r.player.travel([F().effect('particles', 'travel', Object.assign({ randPos: 0, cone: 0 }, settings))], r.ctx);
+      for (let i = 0; i < n; i++) { x += speed * time / n; r.player.step(time / n); }
+      return r.discs.map(d => d.x);
+    };
+    t('a per-distance emitter gives its number per unit flown (\u00f7 the effect scale), at any frame rate', () => {
+      const a = flown({ per: 'distance', perUnit: 1 }, 10, 1), b = flown({ per: 'distance', perUnit: 1 }, 97, 1), c = flown({ per: 'distance', perUnit: 1 }, 97, 2, 50);
+      return (a.length === 50 && b.length === 50 && c.length === 50) || [a.length, b.length, c.length].join();
+    });
+    t('per-distance particles are spread along the way flown, not heaped where the frames end', () => {
+      const xs = flown({ per: 'distance', perUnit: 1 }, 2, 1).sort((p, q) => p - q);
+      return (xs.length === 50 && xs.every((x, i) => x >= 2 * i - 1e-9 && x <= 2 * i + 2 + 1e-9)) || JSON.stringify(xs);
+    });
+    t('a per-distance emitter leaves nothing behind for the start delay', () => {
+      const xs = flown({ per: 'distance', perUnit: 1, delay: 0.25 }, 2, 1);
+      return (xs.length === 37 && xs.every(x => x >= 25 - 1e-9)) || xs.length + ' ' + Math.min(...xs);
+    });
+    t('particle emitters count per second unless told otherwise', () => F().effect('particles', 'travel').per === 'time' && flown({ rate: 20 }, 10, 1).length === 20);
     t('effect types of later steps are left out', () => { const r = rig(); r.player.play(['ribbon', 'heat', 'hole'].map(k => ({ type: k, delay: 0 })), r.ctx); r.player.step(1); return (!r.discs.length && !r.lights.length && !r.player.pending()) || 'drawn'; });
     const still = { cone: 0, randSpeed: 0, randDist: 0, randSize: 0, randLife: 0, randPos: 0 };
     t('a smoke speed is in u/s times the particle K, whatever the shot speed', () => [1, 4].every(k => {
@@ -582,7 +627,7 @@
     });
     t('every standard projectile but the Small Cannon has smoke lighting in its halo colour', () => STS.projectiles.list().every(x => {
       const travel = STS.projectiles.get(x.id).phases.travel, light = travel.find(e => e.type === 'smokelight');
-      if (x.id === 'c3_artillery') return !!light;   // its colour was chosen by the owner
+      if (x.id === 'c3_artillery' || x.id.startsWith('neon_')) return !!light;   // c3: the owner's colour; neon: no halo sprite, 3D only
       return x.id === 'small_cannon' ? !light : !!light && light.color === travel.find(e => e.type === 'halo').color;
     }));
     t('old light properties become smoke lighting in the halo colour', () => {

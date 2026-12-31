@@ -21,7 +21,7 @@
     power: (world, craft, inst) => order(world, craft, inst, inst.payload.mode === 'on' ? 'switchOn' : 'switchOff', { partIds: inst.payload.componentIds }),
     marker: (world, craft, inst) => {                                        // carried out at once
       const p = inst.payload;
-      return order(world, craft, inst, 'placeMarker', Object.assign({}, p, { x: p.point[0], y: p.point[1] }));
+      return order(world, craft, inst, 'placeMarker', Object.assign({}, p, p.point && { x: p.point[0], y: p.point[1] }));   // no point: a marker on a craft
     },
   };
 
@@ -124,7 +124,10 @@
   function placeTask(world, craft, def, component, payload) {
     listen(world);
     const list = craft.mind.tasks[component] = craft.mind.tasks[component] || [];
-    const ended = def.replaces ? list.slice() : [];
+    // A new order on a living target also takes the place of this craft's orders on a counted-dead one that it is shooting (D90)
+    const dead = id => mind.countedDead(world, craft.team, id);
+    const leaves = payload.kind === 'attack' && !!list.length && dead(list[0].payload.targetId) && !dead(payload.targetId);
+    const ended = def.replaces ? list.slice() : leaves ? list.filter(o => dead(o.payload.targetId)) : [];
     for (const old of ended) dequeue(world, craft, old, 'replaced');
     const sec = def.deadline === 'default' ? craft.mind.settings.defaultTaskDeadline : def.deadline;
     const inst = { uid: ++craft.mind.uid, role: craft.mind.role, radius: craft.mind.settings.evaluationRadius, taskId: def.id, component, payload, action: def.action && def.action.type, cancelWhen: (def.cancelWhen || []).map(c => Object.assign({}, c)),
@@ -155,7 +158,7 @@
   mind.registerCancels({
     hitsByGroup: { reason: 'completed', test: (inst, craft, world, args) => inst.hits >= args.n },
     targetGone: { reason: 'cancelled', test: (inst, craft, world) => {
-      const t = target(world, inst); return !t || (t.team === craft.team ? !mind.suppliable(t) : mind.countedDead(world, craft.team, t.id)); } },
+      const t = target(world, inst); return !t || (t.team === craft.team && !mind.suppliable(t)); } },
     targetOutsideRadius: { reason: 'cancelled', test: (inst, craft, world) => {
       const t = target(world, inst); return !!t && Math.hypot(t.x - craft.x, t.y - craft.y) > inst.radius; } },
     recharged: { reason: 'completed', test: (inst, craft) => energy(craft) >= mind.numAs(craft, inst.role, 'c:energyResume') },

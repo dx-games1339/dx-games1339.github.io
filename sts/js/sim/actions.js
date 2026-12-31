@@ -438,6 +438,10 @@
       const def = STS.mind.data().markerTypes[p.markerType];
       if (!def) return 'unknown marker type';
       if (!def.implemented) return 'marker type not implemented';
+      if (def.onTarget) {                                                  // Counted dead: on the target craft, no position
+        const t = world.byId.get(p.targetId);
+        return !t ? 'unknown target' : t.condition === 'destroyed' ? 'target is destroyed' : null;
+      }
       if (def.onCraft) return 'this marker is placed on a craft';
       return insideMap(world, p) ? null : 'position is outside the map';
     },
@@ -490,6 +494,7 @@
   const CHANGES = ['x', 'y', 'range', 'value', 'lifetime', 'targetId', 'data'];
   register('modifyMarker', markerEdit(['markerId', ...CHANGES], (world, p) => {
     if (CHANGES.every(k => p[k] == null)) return 'nothing to change';
+    if ((p.x != null || p.y != null) && world.markers.find(m => m.id === p.markerId).onCraft) return 'a marker on a craft has no position';
     if ((p.x != null && !(p.x >= 0 && p.x <= world.width)) || (p.y != null && !(p.y >= 0 && p.y <= world.height))) return 'position is outside the map';
     if ((p.range != null && !above0(p.range)) || (p.lifetime != null && !above0(p.lifetime))) return 'range and lifetime must be above 0';
     if (p.value != null && !Number.isFinite(p.value)) return 'value must be a number';

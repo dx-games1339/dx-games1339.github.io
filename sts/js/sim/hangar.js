@@ -1,7 +1,7 @@
 /* Craft aboard a hangar, and the hangar's take in and deploy cycles (docs/HANGAR-PLAN.md). Pure: no DOM, no three.js. Loaded after world.js.
    A craft aboard leaves world.crafts for world.aboard and stays in world.byId, so whatever walks the craft on the map passes it by.
    Both lists, and a hangar's `stored`, are changed only here. store() and release() do not check range, space or energy: that is the
-   hangar cycles' to do (stepHangars). store() passes what works on the craft to the carrier, ends everything the craft was doing, except switching its own parts on and off.
+   hangar cycles' to do (stepHangars). store() passes what targets the craft to the carrier, ends everything the craft was doing, except switching its own parts on and off.
    Draws: 2 (angle, distance) for every shot in flight at a stored craft that would have hit. */
 (function (root) {
   'use strict';
@@ -30,27 +30,24 @@
     c.task = null;
   }
 
-  /** Replace one craft id by another in an object that names craft: action params, a task payload, a marker. */
-  function rename(o, from, to) {
-    for (const k of ['targetId', 'assigneeId', 'allyId']) if (o[k] === from) o[k] = to;
-    if (o.assignees && o.assignees.includes(from)) o.assignees = [...new Set(o.assignees.map(id => (id === from ? to : id)))];
-  }
-  const MARKER_ORDERS = ['placeMarker', 'modifyMarker'];   // they name the craft a marker is about, which may be their own craft
+  /* Only targeting is passed on. A marker order or task names the craft its marker is about, which stays that craft. */
+  const MARKER_ORDERS = ['placeMarker', 'placeTeamMarker', 'assignMarker', 'modifyMarker'];
+  const MARKER_TASKS = ['marker', 'teamMarker'];                          // task payload kinds
   const tasksOf = c => (c.mind ? Object.values(c.mind.tasks).flat() : []);
 
   /** The carrier cannot target itself: its tasks, orders, weapons and converters that were on the craft end instead. */
   function drop(world, carrier, craftId) {
     for (const inst of tasksOf(carrier))
-      if (inst.payload.targetId === craftId && inst.payload.kind !== 'marker') STS.mind.endTask(world, carrier, inst, 'cancelled', true);
+      if (inst.payload.targetId === craftId && !MARKER_TASKS.includes(inst.payload.kind)) STS.mind.endTask(world, carrier, inst, 'cancelled', true);
     for (const a of carrier.actions.slice())
       if (a.params.targetId === craftId && !MARKER_ORDERS.includes(a.type)) sim.actions.cancel(world, carrier.id, a.uid);
     carrier.weapons.forEach((w, i) => { if (w.target === craftId) sim.clearTarget(world, carrier.id, i); });
     carrier.converters.forEach((v, i) => { if (v.target === craftId) sim.clearConverterTarget(world, carrier.id, i); });
   }
 
-  /** Everything that works on a craft switches to its carrier and keeps its progress: aim, charge, cooldown, the order's limits and counts,
-      energy already given. Team markers, markers placed on the craft and AI tasks follow too. What the carrier itself had on it is
-      dropped. An order to feed the craft that has nothing left to do (the converter halted) ends as completed and does not follow. */
+  /** Everything that targets a craft switches to its carrier and keeps its progress: aim, charge, cooldown, the order's limits and counts,
+      energy already given. AI tasks that target it follow too. Markers, Team and Counted dead included, stay with the craft: they are its
+      state. What the carrier itself had on it is dropped. An order to feed the craft that has nothing left to do (the converter halted) ends as completed and does not follow. */
   function retarget(world, craftId, carrierId) {
     drop(world, world.byId.get(carrierId), craftId);
     const done = [];
@@ -63,10 +60,9 @@
         const a = v.state === 'halted' && o.actions.find(x => x.slot === 'converter:' + v.id && x.params.targetId === craftId);
         if (a) done.push([o.id, a.uid]);
       }
-      for (const a of o.actions) rename(a.params, craftId, carrierId);
-      for (const inst of tasksOf(o)) rename(inst.payload, craftId, carrierId);
+      for (const a of o.actions) if (!MARKER_ORDERS.includes(a.type) && a.params.targetId === craftId) a.params.targetId = carrierId;
+      for (const inst of tasksOf(o)) if (!MARKER_TASKS.includes(inst.payload.kind) && inst.payload.targetId === craftId) inst.payload.targetId = carrierId;
     }
-    for (const m of world.markers) if (m.targetId === craftId || (m.onCraft && m.assignees.includes(craftId))) rename(m, craftId, carrierId);
     for (const [id, uid] of done) sim.actions.cancel(world, id, uid, 'completed');   // after every name has changed
   }
 

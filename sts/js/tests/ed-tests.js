@@ -1133,11 +1133,15 @@
       const own = task(w, 'b', 'hull', { kind: 'keepDistance', targetId: 'a', distance: 200 }); take(w);
       return eq([e.mind.tasks['weaponGroup:G1'][0] === mine, mine.payload.targetId, mine.hits, e.weapons[0].target,
         b.mind.tasks.hull.includes(own), b.actions.length].join(), 'true,b,2,b,false,0'); });
-    t('markers on the craft follow; its own mission markers stay its own', () => { const w = make({ autonomy: true }), M = STS.mind, f = w.byId.get('f');
-      const team = M.addMarker(w, f, 'team', [0, 0], { targetId: 'a' });
-      const cover = M.addMarker(w, f, 'cover', [900, 900], { targetId: 'a', assignees: ['f', 'a'] });
-      const home = M.addMarker(w, w.byId.get('a'), 'supplyHome', [900, 900], { assignees: ['a'] }); take(w);
-      return eq([team.assignees.join(' '), cover.targetId, cover.assignees.join(' '), home.assignees.join(' ')].join(), 'f b,b,f b,a'); });
+    t('markers stay with the craft taken in: Team, Counted dead and markers about it', () => { const w = make({ autonomy: true }), M = STS.mind, f = w.byId.get('f');
+      const team = M.addMarker(w, f, 'team', null, { targetId: 'a' });
+      const dead = M.addMarker(w, f, 'countedDead', null, { targetId: 'a' });
+      const cover = M.addMarker(w, f, 'cover', [900, 900], { targetId: 'a', assignees: ['f', 'a'] }); take(w); S.step(w);
+      return eq([team.assignees.join(' '), dead.assignees.join(' '), cover.targetId, cover.assignees.join(' '),
+        M.countedDead(w, f.team, 'a'), M.countedDead(w, f.team, 'b'), STS.view.fxMath.teamLinks(w, STS.view.fxMath.overlayMarkers(w, null)).length].join(), 'f a,a,a,f a,true,false,0'); });
+    t('a marker task about the craft is not passed to the carrier', () => { const w = make({ autonomy: true }), e = w.byId.get('e');
+      const mark = task(w, 'e', 'marker', { kind: 'marker', markerType: 'countedDead', targetId: 'a' }, 'markDead'); take(w);
+      return eq(mark.payload.targetId, 'a'); });
   });
 
   groups.push(({ g, t, eq, ED }) => {
@@ -3622,6 +3626,9 @@
     t('a marker on a point takes new assignees the same way', () => { const s = setup();
       S.actions.set(s.w, 'a', { type: 'placeMarker', params: { markerType: 'cover', x: 1000, y: 1000, assignees: ['a'] } });
       s.assign('a', 'c'); return eq(s.w.markers[0].assignees.join('+'), 'a+c'); });
+    t('it has no position, and none can be given to it', () => { const s = setup(); s.order(); const m = s.w.markers[0];
+      const r = S.actions.set(s.w, 'a', { type: 'modifyMarker', params: { markerId: m.id, x: 5, y: 5 } }); S.step(s.w);
+      return eq([r.ok, m.pos].join(), 'false,'); });
     t('allies read it at any distance; enemies cannot read or change it', () => { const s = setup(); s.order(); const M = STS.mind;
       const n = c => M.knownMarkers(s.w, c, 100).length + M.distantMarkers(s.w, c, 100).length;
       return eq([n(s.a), n(s.c), n(s.e), !!M.editableMarker(s.w, s.e, s.w.markers[0].id)].join(), '1,1,0,false'); });
@@ -4576,24 +4583,136 @@
         { id: 'e', team: 1, x: 1400, y: 1500 }]);
       return { w, a: w.byId.get('a'), b: w.byId.get('b'), e: w.byId.get('e') };
     };
-    const hits = (s, n) => { for (let i = 0; i < n; i++) M().noteHit(s.w, 'a', s.e); };
     const marks = s => s.w.markers.filter(m => m.type === 'countedDead');
-    t('the sixth hit on an enemy that is no longer intact marks it for 1200 s, once', () => { const s = fight(); STS.sim.setCondition(s.w, 'e', 'damaged');
-      hits(s, 5); const early = marks(s).length; hits(s, 3);
-      const m = marks(s)[0]; return eq([early, marks(s).length, m.targetId, Math.round((m.deadlineTick - m.placedTick) * s.w.dt)].join(), '0,1,e,1200'); });
-    t('an intact enemy is never marked', () => { const s = fight(); hits(s, 20); return eq(marks(s).length, 0); });
-    const dead = s => { STS.sim.setCondition(s.w, 'e', 'damaged'); hits(s, 6); };
+    const markDead = (s, c) => { const def = task('markDead'), plan = M().lookup('planners', def.action.type).plan(def, ctxOf(s.w, c), s.w, () => {});
+      if (!plan.vetoed) M().placeTask(s.w, c, def, 'marker', plan.payload);       // a marker order is carried out at once
+      return plan; };
+    t('hits never mark an enemy, whatever its condition', () => { const s = fight(); STS.sim.setCondition(s.w, 'e', 'disabled');
+      for (let i = 0; i < 20; i++) STS.sim.resolveArrival(s.w, { id: 'p' + i, shooterId: 'a', weaponId: s.a.weapons[0].id, weaponType: 'c1_cannon', targetId: 'e', hit: true, impact: 0, dist: 400, prefRange: 200 });
+      return eq(marks(s).length, 0); });
+    t('Mark dead takes a damaged or a disabled enemy, never an intact one', () =>
+      eq(['intact', 'damaged', 'disabled'].map(cond => { const s = fight(); if (cond !== 'intact') STS.sim.setCondition(s.w, 'e', cond);
+        const vetoed = markDead(s, s.a).vetoed; return vetoed + ' ' + marks(s).length; }).join(), 'true 0,false 1,false 1'));
+    t('an enemy already marked by the side is not marked again', () => { const s = fight(); STS.sim.setCondition(s.w, 'e', 'disabled');
+      markDead(s, s.a); return eq([markDead(s, s.b).vetoed, marks(s).length].join(), 'true,1'); });
+    t('a decision places the mark, and only roles that were given the task have it', () => { const s = fight(); STS.sim.setCondition(s.w, 'e', 'disabled');
+      attack(s.w, s.a); const tr = M().think(s.w, s.a), d = M().data();
+      const roles = Object.keys(d.roleGoals).filter(r => d.roleGoals[r].some(g => d.goals[g] && d.goals[g].tasks.includes('markDead')));
+      return eq([tr.placed && tr.placed.taskId, roles.sort().join(' ')].join(), 'markDead,combatDetachment frontline scout skirmisher'); });
+    const dead = s => { STS.sim.setCondition(s.w, 'e', 'damaged'); markDead(s, s.a); };
+    t('the mark is carried by the dead craft: no position, and the craft that placed it is not assigned', () => { const s = fight(); dead(s);
+      const m = marks(s)[0];
+      return eq([m.onCraft, m.pos, m.assignees.join(), !!M().editableMarker(s.w, s.a, m.id), m.number].join(), 'true,,e,false,'); });
+    t('the mark goes when its craft is destroyed', () => { const s = fight(); dead(s); STS.sim.setCondition(s.w, 'e', 'destroyed'); STS.sim.step(s.w);
+      return eq(marks(s).length, 0); });
     t('a marked enemy is no enemy to its allies and still counts for danger zones', () => { const s = fight(); dead(s);
       const ctx = ctxOf(s.w, s.b); return eq([ctx.enemies.length, ctx.crafts.some(c => c.id === 'e')].join(), '0,true'); });
-    t('an attack task on a marked enemy ends', () => { const s = fight(); attack(s.w, s.b); ED.run(s.w, 1);
-      const before = s.b.mind.tasks['weaponGroup:G1'].length; dead(s); ED.run(s.w, 1);
-      return eq([before, s.b.mind.tasks['weaponGroup:G1'].length, s.b.weapons[0].target].join(), '1,0,'); });
+    t('an attack task on a marked enemy goes on, with no new decision', () => { const s = fight(); attack(s.w, s.b); ED.run(s.w, 1); dead(s); const n = s.b.mind.traces.length; STS.sim.stepWeapons(s.w); M().think(s.w, s.a);
+      return eq([s.b.mind.tasks['weaponGroup:G1'].length, s.b.weapons[0].target, s.b.mind.traces.length - n].join(), '1,e,0'); });
+    t('the same order survives the ticks that follow the mark', () => { const s = fight(); attack(s.w, s.b); ED.run(s.w, 1);
+      const uid = s.b.mind.tasks['weaponGroup:G1'][0].uid; dead(s); ED.run(s.w, 0.3);
+      return eq([s.b.mind.tasks['weaponGroup:G1'].some(i => i.uid === uid), s.b.weapons[0].target].join(), 'true,e'); });
+    /** b shoots e, which a has marked; e2 is a living enemy as far away. */
+    const ROLE = { attackTarget: 'frontline', engageTarget: 'frontline', longShot: 'skirmisher', detachmentAttack: 'combatDetachment', detachmentMoveFire: 'combatDetachment' };
+    const retarget = def => { const w = ED.world([{ id: 'a', team: 0, x: 1000, y: 1500, eq: ['c1_cannon'], role: 'frontline' },
+        { id: 'b', team: 0, x: 1000, y: 1700, eq: ['c1_cannon'], role: ROLE[def] }, { id: 'e', team: 1, x: 1400, y: 1700 }, { id: 'e2', team: 1, x: 1400, y: 1900 }], { autonomy: false });
+      w.crafts.forEach(c => M().initCraft(w, c));
+      const s = { w, a: w.byId.get('a'), b: w.byId.get('b') };
+      M().placeTask(w, s.b, task(def), 'weaponGroup:G1', { kind: 'attack', groupId: 'G1', targetId: 'e', range: null });
+      STS.sim.setCondition(w, 'e', 'disabled'); markDead(s, s.a); return s; };
+    const scored = (s, def) => { const d = task(def), ctx = ctxOf(s.w, s.b), tctx = M().groupContext(ctx, M().groupsOf(s.b)[0]);
+      M().prepareGroup(tctx, M().groupsOf(s.b)[0], d);
+      return { lines: M().evaluate(d.factors, tctx).lines, plan: M().lookup('planners', d.action.type).plan(d, tctx, s.w, () => {}) }; };
+    const line = (lines, id) => lines.filter(l => l.id === id).reduce((n, l) => n + l.value, 0);
+    t('every enemy attack task: +30 while shooting a dead target, -60 on choosing one', () => ['attackTarget', 'engageTarget', 'longShot', 'detachmentAttack', 'detachmentMoveFire'].every(def => {
+      const r = scored(retarget(def), def), of = id => line(r.plan.items.find(i => i.id === id).lines, 'deadTarget');
+      return (line(r.lines, 'shootingDead') === 30 && of('e') === -60 && of('e2') === 0 && r.plan.bestId === 'e2' && line(r.lines, 'allHaveTargets') === 0) || def; }));
+    t('a new order on a living target takes the place of one on a dead target, also for a task that queues', () => ['attackTarget', 'detachmentAttack', 'engageTarget'].every(def => {
+      const s = retarget(def); M().placeTask(s.w, s.b, task(def), 'weaponGroup:G1', scored(s, def).plan.payload);
+      const q = s.b.mind.tasks['weaponGroup:G1'];
+      return (q.length === 1 && q[0].payload.targetId === 'e2' && s.b.weapons[0].target === 'e2') || def; }));
     t('Ceasefire ends the attack task and drops the target', () => { const s = fight(); attack(s.w, s.a);
       const before = s.a.weapons[0].target; cease(s.w, s.a);
       return eq([before, s.a.weapons[0].target, s.a.mind.tasks['weaponGroup:G1'].length].join(), 'e,,0'); });
-    t('a recharging craft with a weapon on a target chooses Ceasefire', () => { const s = fight(); attack(s.w, s.a);
-      s.a.energy = 0.1 * s.a.energyMax; s.a.mind.recharging = true;
-      const tr = M().think(s.w, s.a); return eq([tr.winnerGoalId, tr.placed && tr.placed.taskId].join(), 'powerManagement,ceasefire'); });
+    /** A recharging craft with an attack task, at this share of its energy. */
+    const low = share => { const s = fight(['c1_cannon', 'c2_battery']); attack(s.w, s.a); s.a.energy = share * s.a.energyMax; s.a.mind.recharging = true; return s; };
+    t('a recharging craft with a weapon that shoots chooses Ceasefire', () => { const s = low(0.25), tr = M().think(s.w, s.a);
+      return eq([tr.winnerGoalId, tr.placed && tr.placed.taskId].join(), 'powerManagement,ceasefire'); });
+    t('Ceasefire is not placed while no weapon can pay for a shot', () => { const s = low(0.01), tr = M().think(s.w, s.a);
+      return eq([!!tr.placed && tr.placed.taskId === 'ceasefire', s.a.mind.tasks['weaponGroup:G1'].length].join(), 'false,1'); });
+  });
+
+  groups.push(({ g, t, eq, ED }) => {
+    g('Aiming beside cooling, finished aims, hits taken, Artillery safety');
+    const M = () => STS.mind;
+    /** The Artillery comes from sts/roles/: load the role files, and leave the library as it was found. */
+    const withRoles = body => () => {
+      const L = M().library;
+      if (!STS.roleFiles && typeof require === 'function') require('../data/role-files.js');
+      L.clear(); L.loadBuiltIn(STS.roleFiles);
+      try { return body(); } finally { L.clear(); L.loadBuiltIn(STS.roleFiles); }
+    };
+    const make = (gun = 'c1_cannon') => {
+      const w = ED.world([{ id: 'a', team: 0, x: 1000, y: 1500, eq: [gun], role: 'idle' }, { id: 'e', team: 1, x: 1300, y: 1500, role: 'idle' },
+        { id: 'f', team: 1, x: 1300, y: 1700, role: 'idle' }]);                 // idle crafts have a mind and no goals
+      const a = w.byId.get('a');
+      return { w, a, gun: a.weapons[0] };
+    };
+    /** A weapon just after its shot at e: 30 s of cooldown, the aim kept. */
+    const cooling = () => { const s = make(); STS.sim.assignTarget(s.w, 'a', 0, 'e'); Object.assign(s.gun, { state: 'cooldown', cooldown: 30, aimed: true }); return s; };
+    const retarget = () => { const s = cooling(); STS.sim.assignTarget(s.w, 'a', 0, 'f'); ED.run(s.w, 0.1); return s; };
+
+    t('a new target during a cooldown is aimed at while the cooldown runs on', () => { const s = retarget();
+      const aim = s.gun.aimRemaining, cool = s.gun.cooldown; ED.run(s.w, 1);
+      return eq([s.gun.state, aim > 0, Math.round((aim - s.gun.aimRemaining) * 10), Math.round((cool - s.gun.cooldown) * 10)].join(), 'cooldown,true,10,10'); });
+    t('an aim finished during the cooldown is kept until the cooldown ends', () => { const s = retarget(); s.gun.aimRemaining = 2; ED.run(s.w, 3);
+      return eq([s.gun.state, s.gun.aimRemaining, s.gun.aimed].join(), 'cooldown,0,true'); });
+    t('an aim longer than the cooldown goes on after it', () => { const s = retarget(); Object.assign(s.gun, { aimRemaining: 20, aimTotal: 20, cooldown: 2 }); ED.run(s.w, 3);
+      return eq([s.gun.state, s.gun.cooldown, Math.round(s.gun.aimRemaining)].join(), 'aiming,0,17'); });
+    t('a switched off weapon loses the aim that runs beside its cooldown', () => { const s = retarget(); s.a.partsOff = [s.gun.id]; ED.run(s.w, 1);
+      return eq([s.gun.aimRemaining, s.gun.aimed].join(), '0,false'); });
+    t('the weapon row carries both the cooldown and the aim, and only the cooldown once the aim is done', () => { const s = retarget();
+      const row = () => STS.sim.combatView.weaponRows(s.w, s.a)[0], both = row(); s.gun.aimRemaining = 0; const one = row();
+      return eq([both.phase, both.aim.seconds > 0, one.phase, one.aim === undefined].join(), 'cooling,true,cooling,true'); });
+
+    /** What the finished-aim factor of an Artillery attack task adds to e (the current target) and to f.
+        aimTime replaces the weapon's own, to read the curve at any point. */
+    const penalty = (task, gun, aimed, aimTime) => {
+      const s = make(gun); Object.assign(s.gun, { target: 'e', aimed, state: aimed ? 'ready' : 'aiming' });
+      const ctx = Object.assign(M().snapshot(s.w, s.a), { me: s.a }), group = M().groupsOf(s.a)[0];
+      const factor = M().data().tasks[task].action.candidateFactors.filter(f => f.input === 'obj.discardedAimTime');
+      return ['e', 'f'].map(id => {
+        const c = M().candidateContext(ctx, ctx.enemies.find(o => o.id === id), group);
+        if (aimTime !== undefined) c.group.aimed = c.group.aimed.map(x => Object.assign({}, x, { aimTime }));
+        return Math.round(M().evaluate(factor, c).total);
+      }).join(' ');
+    };
+    t('switching from a finished aim costs nothing up to 20 s and grows to -10 at 50 s and more, in every Artillery attack task', withRoles(() =>
+      eq(['arFire', 'arPowerFire', 'arDefend'].map(id => [10, 20, 35, 50, 80].map(s => penalty(id, 'c1_cannon', true, s)).join()).join('|'),
+        Array(3).fill('0 0,0 0,0 -5,0 -10,0 -10').join('|'))));
+    t('the aim time is the base one of the weapon that holds the aim', withRoles(() =>
+      eq(['c1_cannon', 'c2_large_cannon'].map(gun => penalty('arFire', gun, true)).join(),
+        ['c1_cannon', 'c2_large_cannon'].map(gun => '0 ' + Math.round(-10 * Math.max(0, STS.data.weapons[gun].aimTime - 20) / 30)).join())));
+    t('an aim that is not finished costs nothing to leave', withRoles(() => eq(penalty('arFire', 'c2_large_cannon', false), '0 0')));
+
+    const arrive = (s, hit) => STS.sim.resolveArrival(s.w, { id: 'p', shooterId: 'a', weaponId: s.gun.id, weaponType: s.gun.type, targetId: 'e', hit, impact: 1, dist: 300, prefRange: 200 });
+    t('a craft records the hits it takes, one record per weapon with a count; a miss is not one', () => { const s = make(), e = s.w.byId.get('e');
+      arrive(s, false); const none = e.status.hits.length; arrive(s, true); arrive(s, true);
+      const h = e.status.hits[0];
+      return eq([none, e.status.hits.length, h.shooterId, h.weaponType, h.count, typeof h.result].join(), '0,1,a,c1_cannon,2,string'); });
+
+    const safety = (margin, caution, aggression) => {
+      const factors = M().data().tasks.arPosition.action.pointFactors.filter(f => f.id === 'safety' || f.id === 'safetyAggression');
+      const s = make(), ctx = Object.assign(M().snapshot(s.w, s.a), { me: s.a });
+      ctx.craft = Object.assign({}, ctx.craft);
+      Object.assign(s.a.mind.settings, { caution, aggression });
+      ctx.enemies = [{ pos: [0, 0], weaponMaxRange: 400 }];
+      s.a.config.role = 'combatArtillery';                   // the safe range setting is the Artillery's
+      return Math.round(M().evaluate(factors, M().pointContext(ctx, [400 * 1.5 + margin, 0])).total);
+    };
+    t('Take firing position: the enemy range score is a gradient times caution, plus 5 x aggression', withRoles(() =>
+      eq([safety(-500, 1, 0), safety(-300, 1, 0), safety(-100, 1, 0), safety(100, 1, 0), safety(400, 1, 0), safety(-100, 2, 0), safety(-100, 0, 3), safety(-100, 1, 1)].join(),
+        '-100,-100,-25,50,50,-50,15,-20')));
   });
 
   STS.tests.ed = ED;

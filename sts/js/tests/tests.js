@@ -32,6 +32,7 @@
     if (!root.STS.matchConfig) require('../sim/match.js');
     if (!root.STS.fleet) require('../sim/fleet.js');
     if (!root.STS.mapdef) require('../sim/mapdef.js');
+    if (!(root.STS.view && root.STS.view.createFlightPath)) require('../view/flightPath.js');
     if (!root.STS.shipModel) require('../view/shipModel.js');
     if (!root.STS.blueprint) require('../sim/blueprint.js');
     if (!root.STS.scenario) require('../sim/scenario.js');

@@ -832,6 +832,13 @@
    ],
    "factors": [
     {
+     "id": "shootingDead",
+     "label": "Currently shooting dead target",
+     "kind": "flat",
+     "input": "group.targetCountedDead",
+     "value": 30
+    },
+    {
      "id": "ready",
      "label": "Ready to fire",
      "kind": "flat",
@@ -866,6 +873,13 @@
     "type": "attackTarget",
     "candidates": "enemiesInRadius",
     "candidateFactors": [
+     {
+      "id": "deadTarget",
+      "label": "Dead target",
+      "kind": "flat",
+      "input": "obj.countedDead",
+      "value": -60
+     },
      {
       "id": "near",
       "label": "Close enemy",
@@ -1071,6 +1085,13 @@
    ],
    "factors": [
     {
+     "id": "shootingDead",
+     "label": "Currently shooting dead target",
+     "kind": "flat",
+     "input": "group.targetCountedDead",
+     "value": 30
+    },
+    {
      "id": "ready",
      "label": "Ready to fire",
      "kind": "flat",
@@ -1113,6 +1134,13 @@
     "candidates": "enemiesInRadius",
     "candidateFactors": [
      {
+      "id": "deadTarget",
+      "label": "Dead target",
+      "kind": "flat",
+      "input": "obj.countedDead",
+      "value": -60
+     },
+     {
       "id": "near",
       "label": "Close enemy",
       "kind": "curveOf",
@@ -1150,6 +1178,13 @@
     }
    ],
    "factors": [
+    {
+     "id": "shootingDead",
+     "label": "Currently shooting dead target",
+     "kind": "flat",
+     "input": "group.targetCountedDead",
+     "value": 30
+    },
     {
      "id": "ready",
      "label": "Ready to fire",
@@ -1232,6 +1267,13 @@
     "type": "attackTarget",
     "candidates": "enemiesInRadius",
     "candidateFactors": [
+     {
+      "id": "deadTarget",
+      "label": "Dead target",
+      "kind": "flat",
+      "input": "obj.countedDead",
+      "value": -60
+     },
      {
       "id": "near",
       "label": "Close enemy",
@@ -1570,6 +1612,13 @@
    ],
    "factors": [
     {
+     "id": "shootingDead",
+     "label": "Currently shooting dead target",
+     "kind": "flat",
+     "input": "group.targetCountedDead",
+     "value": 30
+    },
+    {
      "id": "ready",
      "label": "Ready to fire",
      "kind": "flat",
@@ -1604,6 +1653,13 @@
     "type": "attackTarget",
     "candidates": "enemiesInRadius",
     "candidateFactors": [
+     {
+      "id": "deadTarget",
+      "label": "Dead target",
+      "kind": "flat",
+      "input": "obj.countedDead",
+      "value": -60
+     },
      {
       "id": "near",
       "label": "Close enemy",
@@ -1829,6 +1885,14 @@
    "replaces": true,
    "cancelWhen": [],
    "factors": [
+    {
+     "id": "notShooting",
+     "label": "No weapon is actually shooting",
+     "kind": "flat",
+     "input": "group.isShooting",
+     "not": true,
+     "value": -100
+    },
     {
      "id": "save",
      "label": "Save energy",

@@ -434,6 +434,13 @@
    ],
    "factors": [
     {
+     "id": "shootingDead",
+     "label": "Currently shooting dead target",
+     "kind": "flat",
+     "input": "group.targetCountedDead",
+     "value": 30
+    },
+    {
      "id": "base",
      "label": "Base",
      "kind": "flat",
@@ -452,6 +459,13 @@
     "type": "attackTarget",
     "candidates": "enemiesInRadius",
     "candidateFactors": [
+     {
+      "id": "deadTarget",
+      "label": "Dead target",
+      "kind": "flat",
+      "input": "obj.countedDead",
+      "value": -60
+     },
      {
       "id": "near",
       "label": "Close enemy",
@@ -1029,6 +1043,13 @@
    ],
    "factors": [
     {
+     "id": "shootingDead",
+     "label": "Currently shooting dead target",
+     "kind": "flat",
+     "input": "group.targetCountedDead",
+     "value": 30
+    },
+    {
      "id": "base",
      "label": "Base",
      "kind": "flat",
@@ -1055,6 +1076,13 @@
     "type": "attackTarget",
     "candidates": "enemiesInRadius",
     "candidateFactors": [
+     {
+      "id": "deadTarget",
+      "label": "Dead target",
+      "kind": "flat",
+      "input": "obj.countedDead",
+      "value": -60
+     },
      {
       "id": "rival",
       "label": "Enemy artillery",
@@ -1400,6 +1428,13 @@
    ],
    "factors": [
     {
+     "id": "shootingDead",
+     "label": "Currently shooting dead target",
+     "kind": "flat",
+     "input": "group.targetCountedDead",
+     "value": 30
+    },
+    {
      "id": "base",
      "label": "Base",
      "kind": "flat",
@@ -1426,6 +1461,13 @@
     "type": "attackTarget",
     "candidates": "enemiesInRadius",
     "candidateFactors": [
+     {
+      "id": "deadTarget",
+      "label": "Dead target",
+      "kind": "flat",
+      "input": "obj.countedDead",
+      "value": -60
+     },
      {
       "id": "rival",
       "label": "Enemy artillery",

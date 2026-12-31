@@ -141,7 +141,7 @@
   function shareHome(world, craft, home) {
     for (const id of new Set(teamsOf(world, craft).flatMap(m => m.assignees))) {
       const o = world.byId.get(id);
-      if (o !== craft && mind.hasTag(o, GENERATOR) && dist([o.x, o.y], home.pos) <= home.range) mind.assignMarker(world, craft, home.id, id);
+      if (o !== craft && !o.aboard && mind.hasTag(o, GENERATOR) && dist([o.x, o.y], home.pos) <= home.range) mind.assignMarker(world, craft, home.id, id);
     }
   }
   /** A move toward allies that ends outside a shared Home marker clears it. */

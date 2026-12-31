@@ -36,7 +36,7 @@
     MindDecided: 'MindDecided',                       // { craftId, goalId, taskId } (null when nothing was chosen)
     TaskPlaced: 'TaskPlaced',                         // { craftId, taskId, uid, component }
     TaskEnded: 'TaskEnded',                           // { craftId, taskId, uid, component, reason: 'deadline' | 'completed' | 'cancelled' | 'replaced' | 'roleChanged' }
-    MarkerPlaced: 'MarkerPlaced',                     // { markerId, markerType, craftId, team, x, y, range }
+    MarkerPlaced: 'MarkerPlaced',                     // { markerId, markerType, craftId, team, x, y, range }; a marker on a craft has no x, y
     MarkerModified: 'MarkerModified',                 // { markerId, markerType, craftId, team }
     MarkerExpired: 'MarkerExpired',                   // { markerId, markerType, team }
     ConverterHalted: 'ConverterHalted',               // { craftId, converterId, targetId, reason ('full'|'outOfRange') }

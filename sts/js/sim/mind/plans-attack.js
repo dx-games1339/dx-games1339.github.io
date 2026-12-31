@@ -76,14 +76,32 @@
   }
   /** Over at once: the task has no action of its own, so it counts as completed. */
   function startCeasefire(world, craft, inst) { inst.actionEnd = 'completed'; return true; }
+  /** A weapon of the group has a target that nothing holds it from: it is aiming at it, charging or cooling between shots.
+      Out of range, under the order's limits, short of energy, switched off, offline or jumping is not shooting. */
+  function isShooting(world, craft, group) {
+    if (group.kind !== 'weapon' || sim.isOffline(world, craft) || craft.jump || !craft.systems.weapons) return false;
+    return group.devices.some(w => {
+      const t = w.target != null && world.byId.get(w.target);
+      return !!t && t.condition !== 'destroyed' && sim.weaponUsable(craft, w)
+        && sim.holdReason(craft, w, STS.data.weapons[w.type], sim.shotOdds(world, craft, w, t)) === null;
+    });
+  }
+  const own = ctx => ctx.world.byId.get(ctx.craft.id);
   const rechargingWhileFiring = ctx => {
-    const craft = ctx.world.byId.get(ctx.craft.id);
-    return !!craft.mind.recharging && mind.groupsOf(craft).some(g => g.kind === 'weapon' && queueOf(craft, g.id).length > 0);
+    const craft = own(ctx);
+    return !!craft.mind.recharging && mind.groupsOf(craft).some(g => queueOf(craft, g.id).length > 0 && isShooting(ctx.world, craft, g));
   };
-  mind.registerInputs({ 'craft.rechargingWhileFiring': { type: 'bool', read: rechargingWhileFiring } });
+  const onDead = (ctx, id) => id != null && mind.countedDead(ctx.world, own(ctx).team, id);
+  mind.registerInputs({
+    'craft.rechargingWhileFiring': { type: 'bool', read: rechargingWhileFiring },
+    'craft.shootingDead': { type: 'bool', read: ctx => mind.groupsOf(own(ctx)).some(g => onDead(ctx, mind.groupContext(ctx, g).group.target)) },
+    'group.targetCountedDead': { type: 'bool', read: ctx => onDead(ctx, ctx.group.target) },
+    'group.isShooting': { type: 'bool', read: ctx => isShooting(ctx.world, own(ctx), mind.groupsOf(own(ctx)).find(g => g.id === ctx.group.id)) },
+    'obj.countedDead': { type: 'bool', read: ctx => onDead(ctx, ctx.candidate.id) },
+  });
   mind.registerPlanners({ ceasefire: { component: 'weaponGroup', plan: planCeasefire, start: startCeasefire } });
 
-  mind.registerSets({ enemiesInRadius: ctx => ctx.enemies, chargeableAllies: ctx => ctx.allies.filter(a => mind.suppliable(a) && a.energyFraction < 1) });
+  mind.registerSets({ enemiesInRadius: ctx => ctx.enemies.concat(ctx.deadEnemies), chargeableAllies: ctx => ctx.allies.filter(a => mind.suppliable(a) && a.energyFraction < 1) });
   mind.starters.attack = start;
   mind.registerPlanners({ attackTarget: { component: 'weaponGroup', plan, start } });
   Object.assign(mind, { prepareGroup, betterTargetGap });

@@ -18,6 +18,15 @@
     return plan;
   }
 
+  /** The enemies that can be marked as counted dead. Those already marked are not among ctx.enemies. */
+  const DOWN = ['damaged', 'disabled'];
+  mind.registerSets({ markableEnemies: ctx => ctx.enemies.filter(e => DOWN.includes(e.condition)) });
+  function placeDeadMarker(task, ctx) {
+    const { items, best } = mind.scoreChoices(task.action.candidateFactors, ctx, mind.queryObjects('markableEnemies', ctx), task.id);
+    return { kind: 'candidates', items, bestId: best ? best.id : null, score: best ? best.score : 0, instant: true, vetoed: !best,
+      payload: best ? { kind: 'marker', markerType: 'countedDead', targetId: best.id } : null };
+  }
+
   /** One task switches every part that scores above 0. Draws nothing. */
   function switchComponent(task, ctx) {
     const a = task.action, items = [], excluded = [];
@@ -36,6 +45,7 @@
   mind.registerPlanners({
     placeMarker: { component: 'marker', plan: placeMarker, start: mind.starters.marker },
     placePositionMarker: { component: 'marker', plan: placePositionMarker, start: mind.starters.marker },
+    placeDeadMarker: { component: 'marker', plan: placeDeadMarker, start: mind.starters.marker },
     switchComponent: { component: 'power', plan: switchComponent, start: mind.starters.power },
   });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

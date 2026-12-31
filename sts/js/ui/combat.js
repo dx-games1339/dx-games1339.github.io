@@ -545,13 +545,15 @@
         if (markerId && !m) { markerId = ''; if (overlays) overlays.chooseMarker(''); }
         markerBox.hidden = !m;
         if (!m) return;
-        const inside = world.alive().filter(c => c.team === m.side && Math.hypot(c.x - m.pos[0], c.y - m.pos[1]) <= m.range).map(c => c.id);
-        let rows = ['Marker ' + m.id + ' \u00b7 ' + STS.mind.markerName(m) + ' \u00b7 ' + nameOf(m.side),
-          'Placed by ' + m.craftId + ' at ' + fmtTime(m.placedTick * world.dt) + ', ' + Math.ceil((m.deadlineTick - world.tick) * world.dt) + ' s left',
-          'Position ' + Math.round(m.pos[0]) + ', ' + Math.round(m.pos[1]) + ' \u00b7 range ' + Math.round(m.range) + ' u \u00b7 value ' + m.value,
-          'Assignees: ' + (m.assignees.join(', ') || 'none'), 'Own craft inside: ' + (inside.join(', ') || 'none')];
-        if (m.targetId != null) rows.push('Target: ' + m.targetId);
-        if (m.onCraft) rows = [rows[0], rows[1], 'Members: ' + m.assignees.join(', ')];
+        const rows = ['Marker ' + m.id + ' \u00b7 ' + STS.mind.markerName(m) + ' \u00b7 ' + nameOf(m.side),
+          'Placed by ' + m.craftId + ' at ' + fmtTime(m.placedTick * world.dt) + ', ' + Math.ceil((m.deadlineTick - world.tick) * world.dt) + ' s left'];
+        if (m.onCraft) rows.push('Assignees: ' + m.assignees.join(', '));    // no position, no area
+        else {
+          const inside = world.alive().filter(c => c.team === m.side && Math.hypot(c.x - m.pos[0], c.y - m.pos[1]) <= m.range).map(c => c.id);
+          rows.push('Position ' + Math.round(m.pos[0]) + ', ' + Math.round(m.pos[1]) + ' \u00b7 range ' + Math.round(m.range) + ' u \u00b7 value ' + m.value,
+            'Assignees: ' + (m.assignees.join(', ') || 'none'), 'Own craft inside: ' + (inside.join(', ') || 'none'));
+          if (m.targetId != null) rows.push('Target: ' + m.targetId);
+        }
         markerBox.replaceChildren(...rows.map(r => h('div', null, r)));
       }
       // ---------- craft aboard ----------

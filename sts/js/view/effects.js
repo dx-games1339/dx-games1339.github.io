@@ -355,7 +355,7 @@ void main() {
     const coreGeo = own(new T.CylinderGeometry(1, 1, 1, 16, 1));
     const projs = [], byProj = new Map();                                     // pooled slots; projectile id -> slot
     const waves = STS.view.createLensStore({ kat: (p, wp) => Kat(p, wp), rmK, quality: () => quality });       // drawn by destructionFx.js with the blasts' lenses
-    const travelKit = { T, lens: waves, ribVert: look.ribVert, ribFinish: look.ribFinish, viewWidth: M.viewWidth, ribbon: cap => look.makeRibbon(cap),
+    const travelKit = { T, scene, camera, lens: waves, ribVert: look.ribVert, ribFinish: look.ribFinish, viewWidth: M.viewWidth, ribbon: cap => look.makeRibbon(cap),
       removeRibbon: rb => { rb.geo.dispose(); rb.mat.dispose(); look.root.remove(rb.mesh); },
       sprite() {
         const s = new T.Sprite(new T.SpriteMaterial({ map: soft, color: 0xffffff, transparent: true, blending: T.AdditiveBlending, depthWrite: false }));

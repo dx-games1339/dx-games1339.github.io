@@ -74,7 +74,7 @@
     const settings = settingsOf(craft);
     const tasks = { hull: [], marker: [], power: [] };
     for (const g of groupsOf(craft)) tasks['weaponGroup:' + g.id] = [];
-    craft.mind = { role: roleId, settings, recharging: false, tasks, uid: 0, lastContact: null, lastMarkAt: null, lastGoalId: null, traces: [], traceSeq: 0, ended: [], hits: {},
+    craft.mind = { role: roleId, settings, recharging: false, tasks, uid: 0, lastContact: null, lastMarkAt: null, lastGoalId: null, traces: [], traceSeq: 0, ended: [],
       assumedEnemyPos: [craft.x < world.width / 2 ? world.width : 0, STS.mapdef.hashUnit(world.seed + ':' + craft.id) * world.height], due: false };   // D10
     return craft.mind;
   }
@@ -114,8 +114,9 @@
     const self = viewOf(world, craft, craft);
     const crafts = world.crafts.filter(o => o !== craft && o.condition !== 'destroyed').map(o => viewOf(world, craft, o));
     const near = crafts.filter(o => dist(o.pos, self.pos) <= radius);
-    // an enemy its side has counted dead is no enemy here; it stays in crafts, which the danger zones read
+    // an enemy its side has counted dead is no living enemy; attacks can still choose it (deadEnemies), danger zones read crafts
     const enemies = near.filter(o => o.team !== craft.team && !mind.countedDead(world, craft.team, o.id)), allies = near.filter(o => o.team === craft.team);
+    const deadEnemies = near.filter(o => o.team !== craft.team && mind.countedDead(world, craft.team, o.id));
     const weights = mind.data().numbers.supportWeight.map((p, i) => [num('c:supportWeight/' + i + '/0'), num('c:supportWeight/' + i + '/1')]);
     const total = list => list.reduce((s, o) => s + o.strength * mind.curve(weights, dist(o.pos, self.pos)), 0);
     const own = self.strength + total(allies), foe = total(enemies);
@@ -126,7 +127,7 @@
     const enemyNear = enemies.some(e => dist(e.pos, self.pos) <= num('c:safeDistance'));
     const lc = craft.mind.lastContact;
     const recent = !!lc && (world.tick - lc.tick) * world.dt <= setting(craft, 'contactMemorySeconds', 'contactMemorySeconds');
-    return { world, craft: self, radius, enemies, allies, crafts, markers: mind.knownMarkers ? mind.knownMarkers(world, craft, radius) : [],
+    return { world, craft: self, radius, enemies, deadEnemies, allies, crafts, markers: mind.knownMarkers ? mind.knownMarkers(world, craft, radius) : [],
       distantMarkers: mind.distantMarkers ? mind.distantMarkers(world, craft, radius) : [],
       odds, ref, focus: ref || nearest(enemies), enemyNear,
       inDanger: enemyNear && self.shieldFraction !== null && self.shieldFraction <= num('c:lowShield'),

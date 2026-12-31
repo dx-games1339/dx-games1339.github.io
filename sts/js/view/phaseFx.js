@@ -32,6 +32,7 @@
   STS.view = STS.view || {};
 
   /** How long an emitter emits: path motion needs a time span to spread over. */
+  const TRAIL_MOST = 600;                             // particles of one per-distance emitter in one frame, so that a long frame cannot flood the pool
   const emitTime = E => (E.dur > 0 ? E.dur : E.motion === 'path' ? 1 : 0);
   /** Particles or puffs due by the time t of an emitter lasting dur. 'fade': the rate falls linearly to zero, with the same total. */
   function emitted(E, count, t, dur) {
@@ -426,7 +427,48 @@ float othersAlpha() {
     const tail = new T.Vector3(), cur = new T.Vector3(), prv = new T.Vector3(), nxt = new T.Vector3(), tint = new T.Color();
     const storms = [];                                    // lightning arcs of the flying shot
     const spheres = [], lensAt = new T.Vector3();         // distortion spheres of the flying shot; each effect owns its own
-    let nH = 0, nR = 0, clock = 0, live = false;
+    let nH = 0, nR = 0, nC = 0, clock = 0, live = false;
+    const comets = [];
+    // effects that follow the flight (wake, bowwave, arcs, neck, plasmacore, wakesparks): pools by type, those in use, and the path they share
+    const MAKE = { wake: 'createWake', bowwave: 'createBowWave', arcs: 'createArcs', neck: 'createNeck', plasmacore: 'createPlasmaCore', wakesparks: 'createWakeSparks' };
+    const pools = {}, flyers = [], counts = {}, HEAD_FADE = 0.25;
+    let path = null, ctx = null, deadAt = -1;
+    function flyer(E) {
+      const pool = pools[E.type] || (pools[E.type] = []), i = counts[E.type] || 0;
+      counts[E.type] = i + 1;
+      const f = pool[i] || (pool[i] = STS.view[MAKE[E.type]](T, kit.scene, kit.camera));
+      f.start(E); flyers.push(f);
+      if (!path) { path = STS.view.createFlightPath(); ctx = { path, samples: [], n: 0, core: new T.Vector3(), dir: new T.Vector3(1, 0, 0), clock: 0, live: true, alpha: 1, headAlpha: 1, gone: 0 }; }
+    }
+    /** Record where the shot is; the effects leave their things along the new stretch. */
+    function follow(o) {
+      ctx.core.copy(o.core); ctx.dir.copy(o.dir); ctx.clock = clock; ctx.alpha = o.alpha;
+      const seg = path.add(o.core, o.dir, clock, o.alpha, o.k);
+      if (seg) for (const f of flyers) if (f.lay) f.lay(ctx, seg);
+    }
+    /** -> true when nothing of any of them is left */
+    function fly(o) {
+      if (!flyers.length) return true;
+      if (live) follow(o); else if (deadAt < 0) deadAt = clock;
+      ctx.clock = clock; ctx.live = live; ctx.alpha = o.alpha;
+      ctx.gone = deadAt < 0 ? 0 : Math.min(1, (clock - deadAt) / HEAD_FADE);
+      ctx.headAlpha = o.alpha * (1 - ctx.gone);
+      let life = 0, gone = true;
+      for (const f of flyers) life = Math.max(life, f.life());
+      path.expire(clock, life);
+      ctx.n = path.strands(ctx.samples, 1024);
+      for (const f of flyers) if (!f.step(ctx)) gone = false;
+      return gone;
+    }
+    let tightTex = null;                                  // a halo with a small bright middle and a wide faint skirt
+    function tight() {
+      if (tightTex) return tightTex;
+      const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+      const cx = cv.getContext('2d'), gr = cx.createRadialGradient(64, 64, 0, 64, 64, 64);
+      gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,.4)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      cx.fillStyle = gr; cx.fillRect(0, 0, 128, 128);
+      return (tightTex = new T.CanvasTexture(cv));
+    }
     const jagged = E => E.zigzag > 0 || E.breakup > 0 || E.spread > 1;
     // off: each point's own sideways offsets (a sharp one and a slow one) and how fast it thins, drawn when it is laid
     function newRib(cap) {
@@ -438,9 +480,13 @@ float othersAlpha() {
       for (const E of effects) {
         if (E.type === 'halo') {
           const h = halos[nH] || (halos[nH] = { spr: kit.sprite() }); nH++;
+          if (h.soft === undefined) h.soft = h.spr.material.map;
+          h.spr.material.map = E.shape === 'tight' ? tight() : h.soft;
           h.E = E; h.spr.material.color.set(E.color);
           if (E.tint > 0 && shipColor) h.spr.material.color.lerp(tint.set(shipColor), E.tint);
-        } else if (E.type === 'lightning') storms.push({ E, arcs: kit.bolts.make(E) });
+        } else if (E.type === 'comet') (comets[nC] || (comets[nC] = STS.view.createComet(T, kit.scene, kit.camera))), comets[nC++].start(E);
+        else if (MAKE[E.type]) flyer(E);
+        else if (E.type === 'lightning') storms.push({ E, arcs: kit.bolts.make(E) });
         else if (E.type === 'distortion' || E.type === 'distwave') spheres.push({ E, acc: E.interval || 0, held: null });
         else if (E.type === 'ribbon') {
           const cap = jagged(E) ? JAGGED_POINTS : TRAIL_POINTS;
@@ -521,9 +567,11 @@ float othersAlpha() {
         spr.visible = live && clock >= E.delay;
         if (!spr.visible) continue;
         spr.position.copy(o.core).addScaledVector(o.dir, E.offset * o.k);
-        spr.scale.setScalar(Math.max(1e-3, E.size * o.k * pulseOf(E, clock - E.delay)));
+        const jitter = E.jitter > 0 ? 1 + E.jitter * STS.view.fxRibbon.noise((clock - E.delay) * 18, i) : 1;
+        spr.scale.setScalar(Math.max(1e-3, E.size * o.k * pulseOf(E, clock - E.delay) * jitter));
         spr.material.opacity = E.opacity * o.alpha;
       }
+      if (live) for (let i = 0; i < nC; i++) comets[i].step(o, clock);
       if (live) for (const s of storms) if (clock >= s.E.delay) s.arcs.step({ pos: o.core, k: o.k, dt, pre: false, share: 1 });
       if (live && kit.lens) for (const s of spheres) {
         const E = s.E, since = clock - E.delay;
@@ -536,25 +584,31 @@ float othersAlpha() {
         }
         kit.lens.follow(s, lensAt); kit.lens.shade(s, o.alpha);
       }
-      let gone = true;
+      let gone = fly(o);
       for (let i = 0; i < nR; i++) if (!trail(ribs[i], o)) gone = false;
       return gone;
     }
-    function close(o, dt) { for (let i = 0; i < nR; i++) lay(ribs[i], tailOf(ribs[i].E, o), clock + dt, o.alpha); }
+    function close(o, dt) { if (flyers.length) follow(o); for (let i = 0; i < nR; i++) lay(ribs[i], tailOf(ribs[i].E, o), clock + dt, o.alpha); }
     function stop() {
       live = false; for (let i = 0; i < nH; i++) halos[i].spr.visible = false; for (const s of storms) s.arcs.stop();
+      for (const c of comets) c.hide();
       if (kit.lens) for (const s of spheres) { kit.lens.drop(s); s.held = null; }
     }
     function clear() {
       stop(); storms.length = 0; spheres.length = 0;
       for (let i = 0; i < nR; i++) { const r = ribs[i]; r.n = 0; r.head = 0; r.laid = 0; r.last = -1; r.rb.geo.setDrawRange(0, 0); r.rb.mesh.visible = false; }
-      nH = 0; nR = 0; clock = 0;
+      for (const f of flyers) f.clear();
+      flyers.length = 0; for (const k in counts) counts[k] = 0; if (path) path.reset(); deadAt = -1;
+      nH = 0; nR = 0; nC = 0; clock = 0;
     }
     function dispose() {
       clear();
       for (const h of halos) kit.removeSprite(h.spr);
       for (const r of ribs) kit.removeRibbon(r.rb);
-      halos.length = 0; ribs.length = 0;
+      for (const c of comets) c.dispose();
+      if (tightTex) { tightTex.dispose(); tightTex = null; }
+      for (const k in pools) { for (const f of pools[k]) f.dispose(); pools[k].length = 0; }
+      halos.length = 0; ribs.length = 0; comets.length = 0;
     }
     return Object.freeze({ start, step, close, stop, clear, dispose });
   }
@@ -837,13 +891,34 @@ void main() {
       for (const E of effects) if (E.delay > 0 && E.type !== 'multismoke') later.push({ t: E.delay, E, ctx }); else start(E, ctx);
     }
 
-    /** The particle and smoke emitters of the travel phase: `rate` a second from the start delay on, at ctx.pos(), for as long as ctx.alive(). */
+    /** A per-distance emitter: perUnit particles for every effect-scale unit flown, spread evenly along the way covered since the last step. */
+    function trailing(e, dt) {
+      const E = e.E, at = e.ctx.pos(), last = e.last, share = Math.max(0, Math.min(dt, e.t - E.delay)) / dt;   // share of this step after the start delay
+      e.last = at;
+      if (!last || !(share > 0)) return;
+      const way = at.clone().addScaledVector(last, -1), moved = way.length() * share;
+      if (!(moved > 0)) return;
+      e.acc += moved / kit.Kat(at, e.ctx.wp) * E.perUnit * kit.rmK();
+      const due = Math.floor(e.acc + 1e-6);
+      if (due < 1) return;
+      e.acc -= due;
+      const n = Math.min(due, TRAIL_MOST);
+      let spot = at;
+      const here = Object.assign({}, e.ctx, { pos: () => spot.clone() });
+      for (let i = 0; i < n; i++) {
+        spot = at.clone().addScaledVector(way, -share * (i + Math.random()) / n);
+        burst(E, here, 0, 1, 1);
+      }
+    }
+
+    /** The particle and smoke emitters of the travel phase, from the start delay on and for as long as ctx.alive(): `rate` a second at ctx.pos(),
+        or for particles `per: 'distance'`, along the path flown. */
     function travel(effects, ctx) {
       for (const E of effects) {
         if (E.type === 'accpart') inflows.push({ E, ctx, t: 0, acc: 0, dur: Math.max(0.05, (ctx.life || 0) - E.delay), wait: E.delay, shot: true });
         if (E.type === 'ring') ringing.push({ E, ctx, t: 0, made: 0, next: null, start: ctx.pos().clone() });
         if (E.type !== 'particles' && E.type !== 'smoke') continue;
-        const e = { E, ctx, t: 0, acc: 0, slot: null };
+        const e = { E, ctx, t: 0, acc: 0, slot: null, last: E.per === 'distance' ? ctx.pos() : null };
         if (E.type === 'smoke') e.slot = kit.smoke(ctx.owner, () => flying.includes(e));
         flying.push(e);
       }
@@ -885,6 +960,7 @@ void main() {
       for (let i = flying.length - 1; i >= 0; i--) {
         const e = flying[i]; e.t += dt;
         if ((e.slot && e.slot.dead) || gone(e.ctx)) { flying.splice(i, 1); continue; }
+        if (e.E.per === 'distance') { trailing(e, dt); continue; }
         e.acc += e.E.rate * kit.rmK() * Math.max(0, Math.min(dt, e.t - e.E.delay));
         const due = Math.floor(e.acc + 1e-6);
         if (due < 1) continue;

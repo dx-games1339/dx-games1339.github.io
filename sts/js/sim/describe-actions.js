@@ -35,7 +35,7 @@
   function taskTarget(craft, names, p) {
     if (p.targetId != null && p.kind !== 'marker') return p.targetId;
     if (p.kind === 'power') return partNames(craft, names, p.componentIds);
-    if (p.kind === 'marker') return markerName(p.markerType) + ' at ' + point(p.point[0], p.point[1]);
+    if (p.kind === 'marker') return markerName(p.markerType) + (p.point ? ' at ' + point(p.point[0], p.point[1]) : ' on ' + p.targetId);
     return p.point ? point(p.point[0], p.point[1]) : '';
   }
 
@@ -46,7 +46,7 @@
       : p.distance != null ? Math.round(p.distance) : p.hitChance != null ? Math.round(p.hitChance) + '%'
       : p.times != null ? count(p.times, 'shot') : p.hits != null ? count(p.hits, 'hit') : p.amount != null ? Math.round(p.amount) + ' energy'
       : p.partIds ? partNames(craft, slotNames(world, craft), p.partIds)
-      : order.type === 'placeMarker' ? markerName(p.markerType) + ' at ' + point(p.x, p.y) : p.markerId != null ? p.markerId : '';
+      : order.type === 'placeMarker' ? markerName(p.markerType) + (p.x != null ? ' at ' + point(p.x, p.y) : ' on ' + p.targetId) : p.markerId != null ? p.markerId : '';
     const target = p.targetId != null && order.type !== 'placeMarker' ? ' \u2192 ' + p.targetId : '';
     return (TYPES[order.type] || order.type) + (value === '' ? '' : ' (' + value + ')') + target;
   }
@@ -75,7 +75,7 @@
     if (a.type === 'move' || a.type === 'jump') target = point(p.x, p.y);
     else if (a.type === 'takeIn' || a.type === 'deploy') ({ target, progress } = hangarText(world, hangarIn(craft, a.slot)));
     else if (p.partIds) target = partNames(craft, names, p.partIds);
-    else if (a.type === 'placeMarker') target = markerName(p.markerType) + ' at ' + point(p.x, p.y);
+    else if (a.type === 'placeMarker') target = markerName(p.markerType) + (p.x != null ? ' at ' + point(p.x, p.y) : ' on ' + p.targetId);
     else if (p.markerId != null) target = p.markerId;
     else if (a.type === 'placeTeamMarker') progress = '';
     else if (a.type === 'keepDistance') { const t = world.byId.get(p.targetId); progress = 'now ' + Math.round(Math.hypot(t.x - craft.x, t.y - craft.y)); }
