@@ -329,8 +329,8 @@ h1:focus { outline: none; }
 .tm-cell { display: grid; width: 100%; min-width: 6.5rem; min-height: 2.6rem; align-content: center; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line-hi); border-radius: 6px; padding: .2rem .4rem; cursor: pointer; text-align: left; white-space: nowrap; }
 .tm-cell:hover, .tm-cell:focus-visible { border-color: var(--hot); outline: none; }
 .tm-cell:focus-visible { box-shadow: inset 0 0 0 2px rgba(255, 166, 61, .6); }
-.tm-cell[aria-disabled="true"] { color: var(--dim); border-style: dashed; cursor: default; white-space: normal; }
-.tm-field { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.tm-cell[aria-disabled="true"] { color: var(--dim); cursor: default; white-space: normal; }
+.tm-field { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; max-height: 45vh; overflow-y: auto; overscroll-behavior: contain; padding: 3px; }   /* a full hangar has many choices */
 .tm-field[hidden] { display: none; }
 .tm-field input { width: 6rem; font: inherit; font-size: 1rem; color: var(--ink); background: var(--bg); border: 1px solid var(--line-hi); border-radius: 8px; padding: .3rem .5rem; }
 @media (pointer: coarse) { .tm-cell, .tm-field input, .tm-field .btn { min-height: 44px; } }
@@ -360,7 +360,7 @@ button.ex-line:hover, button.ex-line:focus-visible { background: #ffffff14; }
 .ex-curve circle { fill: var(--ink); }
 .ex-curve .ex-here { fill: var(--hot); }
 .ex-curve .ex-axis { stroke: var(--line); }
-.ex-curve .ex-mark { stroke: var(--hot); stroke-dasharray: 3 3; }
+.ex-curve .ex-mark { stroke: var(--hot); }
 .ex-curve text { fill: var(--dim); font-size: 10px; }
 .bf-canvas.ex-over { cursor: pointer; }
 .obs-next progress { display: block; width: 100%; height: .4rem; accent-color: var(--hot); }
@@ -705,14 +705,14 @@ body:has(.screen.battle) { overflow: hidden; overscroll-behavior: none; }       
 .build-slots { display: flex; flex-wrap: wrap; gap: var(--slot-gap); margin-top: .2rem; }
 .part, .part-free { flex: none; height: var(--slot); border-radius: 3px; }
 .part { width: calc(var(--w) * var(--slot) + (var(--w) - 1) * var(--slot-gap)); max-width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0; font: inherit; line-height: 1.1; color: var(--ink); background: var(--line); border: 1px solid var(--line-hi); cursor: pointer; touch-action: manipulation; }
-.part-free { width: var(--slot); border: 1px dashed var(--line-hi); }
+.part-free { width: var(--slot); border: 1px solid var(--line-hi); }
 .part:hover { border-color: var(--ink); }
 .part:focus-visible { outline: 2px solid var(--hot); outline-offset: 1px; }
 .part-code b { font-size: .7rem; }
 .part-code small { margin-left: 1px; font-size: .65rem; color: var(--dim); }
 .part-state { font-size: .6rem; white-space: nowrap; }
 .part-state:empty { display: none; }
-.part[data-state="off"] { background: none; border: 1px dashed var(--dim); color: var(--dim); }
+.part[data-state="off"] { background: none; border: 1px solid var(--dim); color: var(--dim); }
 .part[data-state="switching"] { background: repeating-linear-gradient(135deg, var(--line) 0 5px, transparent 5px 10px); border: 1px solid var(--hot); }
 .part[data-state="lost"] { background: repeating-linear-gradient(45deg, transparent 0 5px, #ff8a8040 5px 7px); border: 2px solid #ff8a80; color: var(--dim); }
 @media (pointer: coarse) { .build { --slot: 44px; } }
@@ -754,11 +754,12 @@ body:has(.screen.battle) { overflow: hidden; overscroll-behavior: none; }       
 .wg-state[data-phase="charging"] i { background: #af02fd; }
 .wg-state[data-phase="cooling"] i { background: var(--blue); }
 .wg-state[data-phase="hold"] i { background: #ff6b6b; }
+.wg-state[data-phase="working"] i { background: var(--hot); }
 .wg-state[data-phase="ready"] i { background: var(--hot); }
 .wg-state[data-phase="transferring"] i { background: #b5d94a; }
 .wg-state[data-phase="hold"] .wg-phase { color: #ff6b6b; }
-.wg-state:is([data-phase="idle"], [data-phase="off"], [data-phase="lost"], [data-phase="offline"], [data-phase="jumping"], [data-phase="switching"]) .wg-phase { color: var(--dim); }
-.wg-state:is([data-phase="off"], [data-phase="lost"], [data-phase="offline"], [data-phase="jumping"], [data-phase="switching"]) .wg-bar { background: var(--line-hi); }
+.wg-state:is([data-phase="idle"], [data-phase="aboard"], [data-phase="off"], [data-phase="lost"], [data-phase="offline"], [data-phase="jumping"], [data-phase="switching"]) .wg-phase { color: var(--dim); }
+.wg-state:is([data-phase="aboard"], [data-phase="off"], [data-phase="lost"], [data-phase="offline"], [data-phase="jumping"], [data-phase="switching"]) .wg-bar { background: var(--line-hi); }
 @media (pointer: coarse) { .wg .btn { min-height: 44px; } }
 /* weapon groups of a scenario ship */
 .wgroups { display: grid; gap: .4rem; margin-top: .2rem; }
@@ -783,6 +784,10 @@ body:has(.screen.battle) { overflow: hidden; overscroll-behavior: none; }       
 .tip.tip-pinned { border-color: var(--hot); }
 .tip.tip-pass:not(.tip-pinned) { pointer-events: none; }
 .tip[hidden] { display: none; }
+/* Close of an interactive tooltip. Its room is kept before the tooltip is frozen, so that nothing moves under the pointer. */
+.tip-close { float: right; width: 2rem; height: 2rem; margin: -.3rem -.45rem 0 .5rem; padding: 0; font: inherit; font-size: 1.1rem; line-height: 1; color: var(--ink); background: none; border: 1px solid var(--line-hi); border-radius: 6px; cursor: pointer; visibility: hidden; }
+.tip.tip-pinned .tip-close { visibility: visible; }
+@media (pointer: coarse) { .tip-close { width: 2.75rem; height: 2.75rem; } }
 
 /* combat header: the camera readout, a thin line in the top right corner */
 .combat .bf-bar { position: relative; padding-top: 1.15rem; }
@@ -811,14 +816,14 @@ body:has(.screen.battle) { overflow: hidden; overscroll-behavior: none; }       
 .combat.is-phone .obs[open] > summary::-webkit-details-marker { display: none; }
 .combat.is-phone .obs[open] > summary::after { content: "\2715"; line-height: 44px; }
 .combat.is-phone .obs[open] .obs-sum { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.combat.is-phone .obs-body { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; grid-template-rows: auto auto auto minmax(0, 1fr); gap: 4px; height: 45cqh; padding: 4px 4px env(safe-area-inset-bottom); box-sizing: border-box; }
+.combat.is-phone .obs-body { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; grid-template-rows: auto auto auto auto minmax(0, 1fr); gap: 4px; height: 45cqh; padding: 4px 4px env(safe-area-inset-bottom); box-sizing: border-box; }
 .combat.is-phone .obs-body > select { grid-area: 1 / 1; min-height: 44px; }
 .combat.is-phone .obs-body > .btn { grid-area: 1 / 2; min-height: 44px; }
-.combat.is-phone .obs-body > .obs-info { grid-area: 2 / 1 / 3 / -1; max-height: 12cqh; overflow: auto; }
+.combat.is-phone .obs-body > .obs-info { grid-area: 3 / 1 / 4 / -1; max-height: 12cqh; overflow: auto; }
 .combat.is-phone .obs-body > .obs-info[hidden] { display: none; }
-.combat.is-phone .obs-tabs { grid-area: 3 / 1 / 4 / -1; position: static; }
+.combat.is-phone .obs-tabs { grid-area: 4 / 1 / 5 / -1; position: static; }
 .combat.is-phone .obs-tab { min-width: 0; min-height: 44px; padding: .2rem 0; }
-.combat.is-phone .obs-panel { grid-area: 4 / 1 / 5 / -1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 4px 4px; justify-content: flex-start; }
+.combat.is-phone .obs-panel { grid-area: 5 / 1 / 6 / -1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 4px 4px; justify-content: flex-start; }
 .combat.is-phone .obs-panel[hidden] { display: none; }
 .combat.is-phone .obs-panel > * { flex: none; }
 .combat.is-phone .vitals { max-width: none; min-width: 0; }
@@ -875,7 +880,8 @@ body:has(.screen.battle) { overflow: hidden; overscroll-behavior: none; }       
 /* equipment: the tiles of the craft console (.build), with a plate to add from */
 .ctor .build { --slot: 32px; }
 .gear-plate { padding: .4rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
-.gear .part[aria-disabled="true"] { opacity: .35; cursor: not-allowed; border-style: dashed; }
+.gear .part[aria-disabled="true"] { color: color-mix(in srgb, var(--ink) 35%, transparent); cursor: not-allowed; }
+.gear .part[aria-disabled="true"] > * { opacity: .35; }
 .gear .part[aria-disabled="true"]:hover { border-color: var(--line-hi); }
 .gear .part-remove:hover, .gear .part-remove:focus-visible { border-color: #ff6b5e; background: #3a1f22; }
 @media (pointer: coarse) { .ctor .build { --slot: 44px; } }
@@ -1011,3 +1017,75 @@ body:has(.screen.battle) { overflow: hidden; overscroll-behavior: none; }       
 }
 .bf-seed input { width: 7.5rem; box-sizing: border-box; height: 24px; font: inherit; font-variant-numeric: tabular-nums; color: var(--ink); background: var(--bg); border: 1px solid var(--line-hi); border-radius: 6px; padding: 0 .35rem; }
 .bf-seed input:focus-visible { outline: 2px solid var(--hot); outline-offset: 0; }
+
+/* Cargo in a hangar's popup (js/ui/cargoList.js). The details share one cell, so the box keeps its height on hover. */
+.cargo { clear: both; width: 21rem; max-width: 100%; margin-top: .45rem; padding-top: .35rem; border-top: 1px solid var(--line); }
+.cargo [hidden] { display: none; }
+.cargo-head { display: flex; justify-content: space-between; gap: .5rem; }
+.cargo-space, .cargo-empty, .cargo-hint, .cargo-bay, .cargo dt { color: var(--dim); }
+.cargo-info { display: grid; margin: .25rem 0; }
+.cargo-info > * { grid-area: 1 / 1; visibility: hidden; margin: 0; }
+.cargo-info > .shown { visibility: visible; }
+.cargo dl { margin: 0; }
+.cargo dl div { display: flex; justify-content: space-between; gap: .5rem; }
+.cargo dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.cargo ul { list-style: none; margin: 0; padding: 0; }
+.cargo ul ul, .cargo-bay { margin-left: .8rem; }
+.cargo-list { max-height: 9.5rem; overflow-y: auto; overscroll-behavior: contain; padding: 3px; }
+.cargo-craft { display: flex; align-items: center; gap: .5rem; width: 100%; min-height: 2rem; margin: 2px 0; padding: .15rem .45rem; font: inherit; text-align: left; color: var(--ink); background: none; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.cargo-craft.current { border-color: var(--hot); }
+.cargo-name { flex: 1; min-width: 0; }
+.cargo-flag { color: var(--hot); white-space: nowrap; }
+.cargo-size { color: var(--dim); font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) { .cargo-craft { min-height: 2.75rem; } }
+@media (max-height: 480px) and (orientation: landscape) { .cargo { width: 32rem; } }    /* as wide as the stats */
+
+/* The order list in a hangar's popup (js/ui/hangarList.js). */
+.order { clear: both; width: 21rem; max-width: 100%; margin-top: .45rem; padding-top: .35rem; border-top: 1px solid var(--line); }
+.order[hidden] { display: none; }
+.order-list { list-style: none; max-height: 9.5rem; overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 3px; }
+.order-list li { display: flex; align-items: center; gap: .3rem; margin: 2px 0; }
+.order-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.order-status { color: var(--dim); font-variant-numeric: tabular-nums; }
+.order-btn { flex: none; width: 2rem; height: 2rem; padding: 0; font: inherit; font-size: 1rem; color: var(--ink); background: none; border: 1px solid var(--line-hi); border-radius: 6px; cursor: pointer; }
+.order-btn[hidden] { display: none; }
+.order-btn[aria-disabled="true"] { opacity: .35; cursor: default; }
+@media (pointer: coarse) { .order-btn { width: 2.75rem; height: 2.75rem; } }
+@media (max-height: 480px) and (orientation: landscape) { .order { width: 32rem; } }
+
+/* A craft aboard: the path to it above the console (js/ui/aboardBar.js), and the hint in a hangar's cargo. */
+.aboard-bar { box-sizing: border-box; display: flex; flex: none; align-items: center; gap: .3rem .5rem; width: 100%; padding: .2rem .6rem; font-size: .8rem; }
+.aboard-bar[hidden], .aboard-power[hidden] { display: none; }
+.aboard-word { color: var(--hot); }
+.aboard-path { display: flex; flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; align-items: center; gap: .3rem; list-style: none; margin: 0; padding: 3px; }
+.aboard-path li { display: flex; flex: none; align-items: center; }
+.aboard-path li + li::before { content: "\203a"; color: var(--dim); margin-right: .3rem; }
+.aboard-power { flex: none; }
+@media (pointer: coarse) { .aboard-bar .btn { min-width: 44px; min-height: 44px; } }
+.cargo-info .cargo-open { margin: .15rem 0 0; color: var(--dim); }
+/* on a small screen the strip has its own row in the sheet, which grows by it */
+.combat.is-phone .obs-body > .aboard-bar { grid-area: 2 / 1 / 3 / -1; padding: 0 4px; }
+.combat.is-phone:not(.is-side) .obs-body:has(> .aboard-bar:not([hidden])) { height: calc(45cqh + 56px); }
+
+/* Dynamic-opacity lines (in place of dashed ones): 0.25 to 0.65 and back in 2.6 s. The map's lines do the same (fxMath.linePulse).
+   An element under the pointer or with the focus, or a linked part, keeps its own full highlight border. */
+@keyframes line-border { 0%, 100% { border-color: color-mix(in srgb, var(--pulse-line) 25%, transparent); } 50% { border-color: color-mix(in srgb, var(--pulse-line) 65%, transparent); } }
+@keyframes line-stroke { 0%, 100% { stroke-opacity: .25; } 50% { stroke-opacity: .65; } }
+.tm-cell[aria-disabled="true"], .part[data-state="off"] { --pulse-line: var(--dim); }
+.part-free { --pulse-line: var(--line-hi); }
+.gear .part[aria-disabled="true"] { --pulse-line: var(--dim); }
+.tm-cell[aria-disabled="true"]:not(:hover):not(:focus-visible), .part[data-state="off"]:not(:hover):not(.linked), .part-free, .gear .part[aria-disabled="true"] { animation: line-border 2.6s ease-in-out infinite; }
+.ex-curve .ex-mark, .emblem .pulse-line { stroke-opacity: .45; animation: line-stroke 2.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .tm-cell[aria-disabled="true"]:not(:hover):not(:focus-visible), .part[data-state="off"]:not(:hover):not(.linked), .part-free, .gear .part[aria-disabled="true"] { animation: none; border-color: color-mix(in srgb, var(--pulse-line) 45%, transparent); }
+  .ex-curve .ex-mark, .emblem .pulse-line { animation: none; }
+}
+/* craft stats popup: role labels and the craft's markers */
+.tip-craft h4 { margin: .6rem 0 .25rem; font-size: .75rem; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; }
+.tip-tags, .tip-markers { display: flex; flex-wrap: wrap; gap: .3rem; margin: 0; padding: 0; list-style: none; }
+.tip-tags li { border: 1px solid var(--line-hi); border-radius: 999px; padding: 0 .5rem; }
+.tip-markers button { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line-hi); border-radius: 6px; padding: .2rem .5rem; cursor: pointer; text-align: left; }
+.tip-markers button:hover, .tip-markers button:focus-visible { border-color: var(--hot); }
+.tip-markers button[aria-pressed="true"] { border-color: var(--hot); color: var(--hot); }
+@media (pointer: coarse) { .tip-markers button { min-height: 44px; } }
+.tip-none { color: var(--dim); }

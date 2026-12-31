@@ -37,5 +37,5 @@
     }
   }
 
-  Object.assign(sim, { initBehaviour, canThink, halt, stepThinkClock });
+  Object.assign(sim, { initBehaviour, canThink, cycleTicks, halt, stepThinkClock });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

@@ -83,8 +83,12 @@
     c2_battery: module('c2_battery', 'C2 Battery', 3, 40, 600, 0)
   };
   // Devices take slots like weapons. The converter moves transferRate energy per second to an ally within range, after aimTime seconds.
+  // zone 'split' = the item takes `split` slots of each kind, never of the other; `slots` is their sum (the hangar, docs/HANGAR-PLAN.md).
+  // Hangar: range (map units), deploySpeed (points handed out per cycle), space (hull points it holds), cycle (s), energyRate (energy/s while working).
   const devices = {
-    energy_converter: { id: 'energy_converter', type: 'device', kind: 'converter', zone: 'any', name: 'Energy Converter', slots: 2, cost: 40, transferRate: 10, range: 130, aimTime: 20 }
+    energy_converter: { id: 'energy_converter', type: 'device', kind: 'converter', zone: 'any', name: 'Energy Converter', slots: 2, cost: 40, transferRate: 10, range: 130, aimTime: 20 },
+    hangar: { id: 'hangar', type: 'device', kind: 'hangar', zone: 'split', name: 'Hangar', slots: 7, split: { exterior: 3, interior: 4 }, cost: 150,
+      range: 50, deploySpeed: 100, space: 1000, cycle: 10, energyRate: 1 }
   };
 
   const rules = {
@@ -333,9 +337,15 @@
       heat: { glow: '#ff6a10', flash: '#ffd84a', haloLo: '#b01204', haloHi: '#ff2a0a', shot: { peak: 1.6, rise: 0.12, fade: 40 }, blast: { peak: 1.8, rise: 0.4, fade: 40 } },
       push: { speedMul: 7.5, maxMul: 10, delay: 3, rate: 0.35, minSpd: 0.3, side: 40, climb: 35 },
       blast: { speed: 0.4, edge: 0.3, time: 15 },
-      // Fragmentation (a projectile's asteroidImpact): min..max pieces, their sizes 1 +- sizeRand apart, `volume` x the broken rock's volume in all;
+      // Ice rocks ignore asteroidImpact: every hit breaks them up, by the impact of the weapon that hit. From impact[0] (and below) to impact[1] (and above), linearly:
+      // count[0]..count[1] pieces up to countMax..countMax, all within cone[0] to cone[1] degrees of the shot's line, pushed by force[0] to force[1] (+- forceRand).
+      // `volume` x the broken rock's volume in all, from volume[0] at volumeAt[0] pieces or fewer to volume[1] at volumeAt[1]. The pieces fade from `fade` s after
+      // the hit and are removed at `gone` s. Trails go from `hot` to `tail`; the halos are white (strength `halo`); `glow` = how much the pieces themselves shine.
+      iceBreak: { impact: [100, 3500], count: [3, 9], countMax: 30, cone: [38, 4], force: [70, 400], forceRand: 0.3, volume: [1.5, 2.5], volumeAt: [10, 30],
+        fade: 45, gone: 50, hot: '#f2feff', tail: '#8fe6ff', halo: 0.6, glow: 0.35 },
+      // Fragmentation (a rock's, by the projectile's asteroidImpact): min..max pieces, their sizes 1 +- sizeRand apart, `volume` x the broken rock's volume in all;
       // they stop after `stop` s, cool from white to the plain rock in `cool` s and tumble at spin[0]..spin[1] rad/s. pushTime: a Force Wave's push, s.
-      fragments: { min: 3, max: 8, sizeRand: 0.65, volume: 1.5, stop: 3, cool: 20, spin: [0.6, 2.5], pushTime: 2 }
+      fragments: { min: 3, max: 8, sizeRand: 0.65, volume: 1.5, stop: 3, cool: 45, white: 3.5, drift: 45, driftSpeed: 0.05, spin: [0.6, 2.5], pushTime: 2 }
     },
     beacon: 0.035, labelScale: [0.2, 0.03],                           // ring size and label size, as a share of the screen height
     axisLabels: 1000

@@ -22,6 +22,7 @@
   function switchComponent(task, ctx) {
     const a = task.action, items = [], excluded = [];
     for (const part of sim.powerParts(ctx.world.byId.get(ctx.craft.id))) {
+      if (part.kind === 'hangar') continue;                                 // no AI use of hangars yet (docs/HANGAR-PLAN.md)
       if (part.off !== (a.mode === 'on')) continue;                          // 'off' looks at parts that are on
       if (part.busy) { excluded.push(part.id); continue; }
       const r = mind.evaluate(a.candidateFactors, Object.assign(mind.candidateContext(ctx, part), { keyBase: 't:' + task.id + '/action/candidateFactors' }));

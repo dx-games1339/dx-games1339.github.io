@@ -51,7 +51,31 @@
     return preferred > 0 ? ctx.candidate.cost / preferred : 1;
   };
 
+  /* Energy sources (D82): a visible ally that can supply, by its Generator or Delivery role tag. */
+  const SOURCE_TAGS = ['generator', 'supply'];
+  const suppliers = ctx => ctx.allies.filter(a => {
+    const c = ctx.world.byId.get(a.id);
+    return mind.suppliable(c) && SOURCE_TAGS.some(t => mind.hasTag(c, t));
+  });
+  /** Those standing inside a Power draw area or a supply zone that the craft knows of. */
+  const suppliersInArea = ctx => suppliers(ctx).filter(a => ctx.markers.some(m =>
+    mind.data().powerSourceTypes.includes(m.type) && mind.borderDistance(a.pos, m) <= 0));
+
+  /** Keep the set distance from the best scored energy source that stands in a supply area (D82). */
+  function planKeepAtSource(task, ctx) {
+    const { items, best } = mind.scoreChoices(task.action.candidateFactors, ctx, suppliersInArea(ctx),
+      mind.data().actionOwners[task.id] || task.id);
+    return { kind: 'candidates', items, bestId: best && best.id, score: best ? best.score : 0, instant: false, vetoed: !best,
+      payload: best ? { kind: 'keepDistance', targetId: best.id, distance: mind.num(ctx.me, 'a:keepDistanceFromEnergySource/distance') } : null };
+  }
+  mind.registerPlanners({ keepDistanceFromEnergySource: { component: 'hull', plan: planKeepAtSource } });
+
   mind.registerInputs({
+    'craft.energySourceInArea': bool(ctx => suppliersInArea(ctx).length > 0),
+    'point.energySourceDistance': number(ctx => {
+      const l = suppliers(ctx);
+      return l.length ? Math.min(...l.map(a => dist(ctx.point, a.pos))) : null;
+    }),
     'craft.artilleryThreat': number(threat),
     'craft.energyConcern': number(energyConcern),
     'craft.canHuntRival': bool(ctx => energyConcern(ctx) === 0 &&

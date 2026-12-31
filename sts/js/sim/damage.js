@@ -16,8 +16,8 @@
    One ComponentHit event per arriving hit that gets past the shield; setCondition then emits ConditionChanged.
 
    Systems (world.js setCondition): Damaged keeps its shield; Disabled switches off engines, weapons AND shield; Reactor Bloom changes nothing (the craft
-   keeps moving, firing and deflecting) and only starts the 13.5 s countdown. 8 s after the hit the reactor consumes the craft: it is destroyed (eliminated: it stops, does
-   not fire, is no valid target, no ordinary explosion) and what is left is a ball of light that explodes 13.5 s after the hit (the Reactor Bloom explosion). An offline shield takes no hits, draws no
+   keeps moving, firing and deflecting) and only starts the 40 s countdown. 25 s after the hit the reactor consumes the craft: it is destroyed (eliminated: it stops, does
+   not fire, is no valid target, no ordinary explosion) and what is left is a ball of light that explodes 40 s after the hit (the Reactor Bloom explosion). An offline shield takes no hits, draws no
    roll, emits no ShieldHit and is frozen exactly as it was (no regeneration, nothing repairs it).
    Hull integrity is static: nothing here changes craft.integrity. */
 (function (root) {
@@ -39,7 +39,7 @@
     return !!s && c.systems.shield && !sim.isOffline(world, c) && sim.shieldOn(c) && s.integrity < s.max && c.condition !== 'destroyed' && round9(sinceHit(world, c) + world.dt) > STS.data.rules.shield.regenDelay;
   }
   function stepShields(world) {
-    for (const c of world.crafts) if (shieldRegenerating(world, c)) c.shield = STS.rules.stepShieldRegen(c.shield, sinceHit(world, c), world.dt, STS.rules.stackShields(sim.activeShields(c)).regen);
+    for (const list of [world.crafts, world.aboard]) for (const c of list) if (shieldRegenerating(world, c)) c.shield = STS.rules.stepShieldRegen(c.shield, sinceHit(world, c), world.dt, STS.rules.stackShields(sim.activeShields(c)).regen);
   }
 
   // ---------- arrivals (8.9, 8.10) ----------
@@ -123,15 +123,18 @@
 
   // ---------- Reactor Bloom countdown (8.10.5) ----------
   /** Once per tick, after arrivals and before weapons: end the countdowns that are due (battle order) and drop expired marks.
-      A craft is eliminated on exactly the tick startedTick + active / dt (8 s after the hit; it does not fire in that tick) and its ball explodes on
-      exactly the tick startedTick + fuse / dt (13.5 s later). A craft removed by another bloom's small zone BEFORE it is consumed has no countdown any more (o.bloom = null),
+      A craft is eliminated on exactly the tick startedTick + active / dt (25 s after the hit; it does not fire in that tick) and its ball explodes on
+      exactly the tick startedTick + fuse / dt (40 s after the hit). A craft removed by another bloom's small zone BEFORE it is consumed has no countdown any more (o.bloom = null),
       so it never explodes; once consumed, its ball explodes whatever happens around it. */
   function stepBloom(world) {
-    for (const c of world.crafts) {
+    // craft on the map first, so that of a carrier and its cargo due on the same tick the carrier wins
+    for (const c of world.crafts.concat(world.aboard || [])) {
       const b = c.bloom;
       if (b && c.condition === 'bloom' && !b.consumed && world.tick >= b.consumeTick) {
         b.consumed = true;                                       // the reactor consumes the craft: it is eliminated NOW (stops, no fire, no valid target), without an explosion of its own
+        const carried = !!c.aboard;
         sim.setCondition(world, c.id, 'destroyed', { cause: 'consumed' });   // emits ConditionChanged bloom -> destroyed; the ball of light stays where the craft was
+        if (carried) sim.consumeCarrier(world, c);               // hangar.js: the ball is then where the carrier was
       }
       if (b && b.consumed && !b.exploded && world.tick >= b.explodesTick) {
         b.exploded = true;                                       // the ball explodes (danger zones, once); the craft is long gone, so it is not removed or counted again

@@ -3,7 +3,7 @@
    stats from STS.data.equipment (read when a tooltip opens, so Game Balance edits show). Tiles are built when the craft or its
    equipment changes and updated in place after that, so focus and an open tooltip stay.
 
-   STS.ui.createComponentGrid() -> { el, update(world, craft | undefined) }     hidden without a craft
+   STS.ui.createComponentGrid({ teamName(team), edit | null, open(craftId, byKey) }) -> { el, update(world, craft | undefined) }     hidden without a craft
    Each tile carries data-part (the weapon, converter or shield part id) to link it with its weapon row (step 8).
 
    STS.ui.createGearEditor({ add(id), remove(index), setGroup?(index, number) }) -> { el, update(hull, equipment, groups?) }
@@ -16,7 +16,7 @@
 
   const ZONES = [['exterior', 'Exterior'], ['interior', 'Interior']];
   // short codes of the other parts, by the id without its tier; anything new falls back to the start of its name. Weapons: STS.rules.weaponCode
-  const CODES = { shield: 'SHD', reactor: 'RCT', battery: 'BAT', energy_converter: 'CNV' };
+  const CODES = { shield: 'SHD', reactor: 'RCT', battery: 'BAT', energy_converter: 'CNV', hangar: 'HGR' };
   const WORD = { on: '', off: 'off', switchingOn: 'on', switchingOff: 'off', lost: 'lost' };
 
   const num = x => String(Math.round(x * 100) / 100);
@@ -35,10 +35,11 @@
     energyMax: ['Capacity added', num], generation: ['Generation', with_('/s')], transferRate: ['Transfer', with_('/s')],
     speedBase: ['Shot speed', with_(' u/s')],
     preferredVisibility: ['Preferred visibility', num], visibilityGain: ['Visibility per shot', x => '+' + num(x)],
+    space: ['Space', num], deploySpeed: ['Speed', with_(' per cycle')], cycle: ['Cycle', with_(' s')], energyRate: ['Energy while working', with_('/s')],
     slots: ['Slots', num], cost: ['Cost', num]
   };
   // not stats: names, placement, and what only the view reads (catalog.js)
-  const HIDDEN = ['id', 'type', 'kind', 'zone', 'name', 'look', 'vRef', 'missRays', 'missSpread'];
+  const HIDDEN = ['id', 'type', 'kind', 'zone', 'name', 'look', 'vRef', 'missRays', 'missSpread', 'split'];
 
   const tierOf = id => (/^c(\d+)_/.exec(id) || [])[1] || '';
   const codeOf = def => CODES[def.id.replace(/^c\d+_/, '')] || def.name.replace(/^C\d+ /, '').slice(0, 3).toUpperCase();
@@ -53,9 +54,11 @@
   }
 
   // what every tile and tooltip is made of, so that the battle and the Constructor show a part the same way
-  const slotText = (def, zoneName) => zoneName + ' slot' + (def.slots > 1 ? 's' : '') + (def.zone === 'any' ? ' (fits either)' : ' (interior only)');
-  const tipContent = (title, state, slot, def) => [h('b', null, title), h('div', { class: 'tip-state' }, state),
-    h('div', { class: 'tip-slot' }, slot), h('dl', { class: 'tip-stats' }, statRows(def))];
+  const splitText = def => def.split.exterior + ' exterior and ' + def.split.interior + ' interior';
+  const slotText = (def, zoneName) => def.zone === 'split' ? 'Takes ' + splitText(def) + ' slots'
+    : zoneName + ' slot' + (def.slots > 1 ? 's' : '') + (def.zone === 'any' ? ' (fits either)' : ' (interior only)');
+  const tipContent = (title, state, slot, def, sections) => [h('b', null, title), h('div', { class: 'tip-state' }, state),
+    h('div', { class: 'tip-slot' }, slot), ...(sections || []), h('dl', { class: 'tip-stats' }, statRows(def))];
   function face() {
     const code = h('b'), tier = h('small');
     return { code, tier, el: h('span', { class: 'part-code', 'aria-hidden': 'true' }, code, tier),
@@ -86,17 +89,17 @@
     return offline ? 'On, but the craft is offline' : 'On';
   }
 
-  STS.ui.createComponentGrid = function () {
+  STS.ui.createComponentGrid = function ({ teamName, edit, open }) {
     const rows = zoneRows();
     const el = h('div', { class: 'build', role: 'group', 'aria-label': 'Build' }, rows.map(r => r.el));
     el.hidden = true;
     let tiles = [], built = '';
 
-    function tile(index, zoneName) {
+    function tile(index, zoneName, interactive) {
       const code = face(), word = h('span', { class: 'part-state' });
       const button = h('button', { type: 'button', class: 'part' }, code.el, word);
-      const t = { index, zoneName, button, code, word, part: null, def: null, group: '', text: '', shown: '' };
-      t.detach = STS.ui.tooltip.attach(button, () => tipContent(t.def.name + (t.group ? ' \u00b7 ' + t.group : ''), t.text, slotText(t.def, t.zoneName), t.def));
+      const t = { index, zoneName, button, code, word, part: null, def: null, group: '', text: '', shown: '', bay: interactive ? STS.ui.createHangarSections(teamName, edit, open) : null };
+      t.detach = STS.ui.tooltip.attach(button, () => tipContent(t.def.name + (t.group ? ' \u00b7 ' + t.group : ''), t.text, slotText(t.def, t.zoneName), t.def, t.bay && t.bay.els), { interactive });
       return t;
     }
 
@@ -108,7 +111,7 @@
         const list = [];
         view.parts.forEach((p, i) => {
           if (p.zone !== r.zone) return;
-          const t = tile(i, r.name);
+          const t = tile(i, r.name, STS.data.equipment[p.equipId].kind === 'hangar');
           t.button.style.setProperty('--w', p.width);
           if (p.partId) t.button.dataset.part = p.partId;
           tiles.push(t); list.push(t.button);
@@ -124,16 +127,19 @@
       const key = [c.id, view.slots.exterior.size, view.slots.interior.size, ...view.parts.map(p => p.equipId + ':' + p.zone)].join();
       if (key !== built) { built = key; build(view); }
       const groups = new Map(STS.mind.groupsOf(c).flatMap(g => g.devices.map(d => [d.id, g.id])));
+      const bays = new Map(STS.sim.combatView.hangars(world, c).map(v => [v.id, v]));
+      for (const v of bays.values()) groups.set(v.id, v.group);
       const offline = c.condition !== 'destroyed' && STS.sim.isOffline(world, c);
       for (const t of tiles) {
         const part = view.parts[t.index], def = STS.data.equipment[part.equipId];
         t.part = part; t.def = def; t.group = groups.get(part.partId) || '';
         t.text = stateText(c, part, offline);
+        if (t.bay && t.bay.update(bays.get(part.partId), c.team)) STS.ui.tooltip.refresh(t.button);
         const shown = t.group + '|' + t.text;
         if (shown === t.shown) continue;
         t.shown = shown;
         t.code.show(def);
-        stripe(t.button, def.type === 'weapon' && t.group ? Number(t.group.slice(1)) : 0);
+        stripe(t.button, (def.type === 'weapon' || def.kind === 'hangar') && t.group ? Number(t.group.slice(1)) : 0);
         t.word.textContent = WORD[part.state] + (part.switchSeconds !== null ? ' ' + part.switchSeconds + 's' : '');
         t.button.dataset.state = part.state.startsWith('switching') ? 'switching' : part.state;
         t.button.setAttribute('aria-label', [def.name, t.group, t.zoneName.toLowerCase(), t.text].filter(Boolean).join(', '));
@@ -166,10 +172,11 @@
       code.show(STS.data.equipment[id]);
       button.style.setProperty('--w', STS.data.equipment[id].slots);
       button.addEventListener('click', e => { if (item.fits) press(e, button, () => on.add(id)); });
+      if (STS.data.equipment[id].zone === 'split') button.style.setProperty('--w', 4);       // its wider tile: the plate is not a slot row
       STS.ui.tooltip.attach(button, () => {
         const def = STS.data.equipment[id];
         return tipContent(def.name, item.fits ? 'Press to add' : 'Does not fit the free slots',
-          def.zone === 'any' ? 'Takes ' + def.slots + ' exterior or interior' : 'Takes ' + def.slots + ' interior only', def);
+          def.zone === 'split' ? slotText(def) : def.zone === 'any' ? 'Takes ' + def.slots + ' exterior or interior' : 'Takes ' + def.slots + ' interior only', def);
       }, { beside: true, action: true });
       return item;
     });
@@ -179,6 +186,7 @@
       h('div', { class: 'build-head' }, h('h3', null, 'Weapon groups')), groupList);
     const el = h('div', { class: 'build gear', role: 'group', 'aria-label': 'Equipment' }, rows.map(r => r.el),
       h('div', null, h('div', { class: 'build-head' }, h('h3', null, 'Add equipment')), plate), groupBox || note);
+    STS.ui.linkParts(el);                                                     // the two tiles of a split item light up together
 
     /** The weapons under their group, each with the group it can be moved to. */
     function showGroups(numbers) {
@@ -213,12 +221,13 @@
       for (const r of rows) {
         const list = [];
         gear.forEach((id, index) => {
-          if (place.zones[index] !== r.zone) return;
+          const split = place.zones[index] === 'split';                       // a tile in each row; either removes the item
+          if (!split && place.zones[index] !== r.zone) return;
           const def = STS.data.equipment[id], code = face();
-          const button = h('button', { type: 'button', class: 'part part-remove', 'data-equip': id,
-            'aria-label': 'Remove ' + def.name + ', ' + r.zone, onclick: e => press(e, button, () => on.remove(index)) }, code.el);
+          const button = h('button', { type: 'button', class: 'part part-remove', 'data-equip': id, 'data-part': split ? 'split-' + index : null,
+            'aria-label': 'Remove ' + def.name + ', ' + (split ? splitText(def) : r.zone), onclick: e => press(e, button, () => on.remove(index)) }, code.el);
           code.show(def);
-          button.style.setProperty('--w', def.slots);
+          button.style.setProperty('--w', split ? def.split[r.zone] : def.slots);
           if (on.setGroup && numbers[index]) { stripe(button, numbers[index]); button.setAttribute('aria-label', 'Remove ' + def.name + ', group ' + numbers[index] + ', ' + r.zone); }
           detach.push(STS.ui.tooltip.attach(button, () => tipContent(def.name, 'Press to remove', slotText(def, r.name), def), { beside: true, action: true }));
           list.push(button);
@@ -231,7 +240,7 @@
         item.fits = STS.rules.equipmentFits(slots, gear.concat(item.id));
         blocked = blocked || !item.fits;
         item.button.setAttribute('aria-disabled', String(!item.fits));
-        item.button.setAttribute('aria-label', 'Add ' + def.name + ', ' + def.slots + ' slot' + (def.slots > 1 ? 's' : '') + (item.fits ? '' : ', does not fit'));
+        item.button.setAttribute('aria-label', 'Add ' + def.name + ', ' + (def.zone === 'split' ? splitText(def) + ' slots' : def.slots + ' slot' + (def.slots > 1 ? 's' : '')) + (item.fits ? '' : ', does not fit'));
         STS.ui.tooltip.refresh(item.button);
       }
       if (on.setGroup) showGroups(numbers);

@@ -9,7 +9,7 @@
   const TWO_PI = Math.PI * 2;
 
   // ---------- jump (spec 9.2) ----------
-  /** In-flight shots at a craft that is starting to jump become huge misses: they leave from where they are and end far from the craft. */
+  /** In-flight shots at a craft that is starting to jump, or was taken aboard (hangar.js), become huge misses: they leave from where they are and end far from the craft. */
   function redirectShots(world, c) {
     const m = STS.data.rules.projectile.hugeMiss;
     for (const p of world.projectiles) {

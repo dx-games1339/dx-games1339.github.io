@@ -67,6 +67,7 @@
               onchange: e => { if (e.target.value === '' || !S.set('maxSmokes', +e.target.value)) e.target.value = S.get('maxSmokes'); } })),
             hint('set-maxSmokes-hint', 'Smoke emitters one object can have at once; a new one replaces the oldest. Each asteroid field counts as one object. 0 turns the limit off.')),
           h('div', null, check('randomHullSeed', 'Randomized hull seed'), hint('set-randomHullSeed-hint', 'Every craft in a battle gets a hull shape from a random seed instead of the standard one. Looks only. Ships from loadout files keep their own shape.')),
+          h('div', null, check('smoothDistortion', 'Smooth edges during effects'), hint('set-smoothDistortion-hint', 'Keeps anti-aliasing while distortion or bloom is drawn, so the picture does not change when an effect ends. Turn off on slower devices.')),
           h('div', null, check('mapGrid', 'Display map grid'), hint('set-mapGrid-hint', 'Floor, border, grid and distance labels on the battle map. When off, craft are shown on black, and the border appears only near a craft or the camera.')),
           h('div', null, check('asteroidRim', 'Asteroid edge light'), hint('set-asteroidRim-hint', 'Lit edges and a weak fill light on rock asteroids, so they stay visible from their unlit side. Looks only.')),
           slider('asteroidRimOpacity', 'Edge light opacity', 0, 1, percent, 'Opacity of the asteroid outlines at the fade distance and beyond. The fill light is not affected.'),

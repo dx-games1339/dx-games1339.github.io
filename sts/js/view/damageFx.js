@@ -159,7 +159,7 @@
 
     /** Penetration rays from the centre C (a world point) through craft s: the damage ray only (orange; blue for a Reactor Bloom). No projectile hit the craft, so nothing else is drawn. */
     function zoneRays(s, C, count, blue) {
-      if (!s || s.d.removed) return;
+      if (!s || (s.d.removed && !s.d.aboard)) return;     // a craft in a hangar is still marked: it shows them when it is released
       const wp = M.weaponLook(null, {}), boxes = s.spec.boxes;
       for (let i = 0; i < count; i++) {
         let rb = null, dW = null, lo = null, ld = null;

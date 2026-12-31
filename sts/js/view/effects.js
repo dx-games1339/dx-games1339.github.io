@@ -7,7 +7,7 @@
    const fx = STS.view.createEffects({ T, scene, camera, look, ships (Map id -> ship of shipLook), reducedMotion() });
                        optional: weaponOf(type) = stats of a weapon that is not in the game; projectile = draw every shot and hit with this one (warmUp.js); caps { smoke, sparks, shots, sprites } = smaller pools; minRange = a free shot flies at least this far before it fades
    fx.renderSmoke(renderer, size?)   size { x, y } = the pixels of the viewport drawn into, when the engine has only a part of the canvas
-   fx.event(ev)        queue a simulation event (ChargeStarted, ChargeCancelled, ShotFired, ProjectileRedirected, ProjectileArrived, ShieldHit, ComponentHit, and ConditionChanged and CraftExploded; others are ignored). It is played when the effect clock
+   fx.event(ev)        queue a simulation event (ChargeStarted, ChargeCancelled, ShotFired, ProjectileRedirected, ProjectileArrived, ShieldHit, ComponentHit, CraftStored, and ConditionChanged and CraftExploded; others are ignored). It is played when the effect clock
                        (the interpolated simulation time, so a paused battle freezes it) reaches the event's time, so an impact is never ahead of its projectile
    fx.frame(now, dt)   advance: now = the effect clock (simulated seconds), dt = simulated seconds since the last call (0 while paused)
    fx.reset()          drop everything (Restart)      fx.forget(ship) a ship is being removed      fx.lensActive() the lens post pass has work      fx.stats()      counts for tests and the stats line      fx.dispose()
@@ -17,7 +17,7 @@
    (not one whose result comes with it: ShotFired.outcomeKnown, the preview). Shield effects play as the shot crosses the sphere, hull effects as it crosses the hull
    surface (entry, and exit). A shot that overpenetrates the hull (ComponentHit.penetrates)
    comes out of the far side and flies on; any other stops inside. A free-flying shot (a miss, or one that came out of its target) flies to the weapon's
-   maximum range and then another 10 to 40% of it (picked per shot) while it fades: core, halos and the light on smoke (fxMath.freeFlight, rangeFade). The ribbon already laid stays for
+   maximum range and then a further share of it (the projectile's passMin to passMax, picked per shot) while it fades: core, halos and the light on smoke (fxMath.freeFlight, rangeFade). The ribbon already laid stays for
    its own life (the ribbon effect's fade); only the part laid during the fade is weaker, narrowing to a point where the shot ended. */
 (function (root) {
   'use strict';
@@ -38,6 +38,7 @@
     // the preview may fire a weapon that is not in the game (ctx.weaponOf), so weapon stats are read through these
     const weaponOf = type => (ctx.weaponOf && ctx.weaponOf(type)) || STS.data.weapons[type];
     const lookOf = (type, projectile) => M.weaponLook(type, projectile);
+    const impactOf = type => (weaponOf(type) || {}).impact || 0;          // for the ice rocks a shot breaks
     const caps = Object.assign({ smoke: SMOKE_CAP, sparks: SPARK_CAP, shots: PROJ_CAP, sprites: SPRITES }, ctx.caps);
     const clamp = M.clamp, eOut = k => 1 - Math.pow(1 - Math.min(1, Math.max(0, k)), 3);
     const rm = () => !!(ctx.reducedMotion && ctx.reducedMotion());
@@ -386,7 +387,7 @@ void main() {
       if (!v) { v = projs[projNext]; projNext = (projNext + 1) % caps.shots; flushHeld(v); byProj.delete(v.id); }
       v.active = true; v.dead = false; v.id = ev.projectileId; v.wp = wp; v.wkey = wkey; byProj.set(v.id, v);
       v.projectile = projectile; v.shooterId = ev.shooterId; v.targetId = ev.targetId; v.hit = !!ev.hit; v.wide = !!ev.hugeMiss;
-      v.t0 = ev.time; v.lt = ev.arrivesAt; v.held.length = 0; v.arrived = false; v.absorbed = false; v.exit = null; v.launched = false; v.shooter = sh; v.shooterAt.copy(sh.group.position); v.flown = 0; v.fadeShare = M.fadeShare(Math.random()); v.flight = M.freeFlight(maxRangeOf(ev.weaponType), v.fadeShare); setAlpha(v, 1);
+      v.t0 = ev.time; v.lt = ev.arrivesAt; v.held.length = 0; v.arrived = false; v.absorbed = false; v.exit = null; v.launched = false; v.shooter = sh; v.shooterAt.copy(sh.group.position); v.flown = 0; v.fadeShare = M.fadeShare(Math.random(), wp); v.flight = M.freeFlight(maxRangeOf(ev.weaponType), v.fadeShare); setAlpha(v, 1);
       v.through = false; v.type = ev.weaponType;
       v.plPh = Math.random() * 6.2832;
       const h = sh.d.heading, fwd = 0.4 * sh.OD;
@@ -429,7 +430,7 @@ void main() {
       launchFx(v, projectile);
       travelFx(v, projectile, sh);
       // the rocks learn of a hit's path only now, so that none breaks before the drawn shot gets to it (a miss: missPath)
-      if (v.hit && obstacles) obstacles.addShot({ id: v.id, start: v.S.clone(), dir: v.dir.clone(), len: v.len, t0: v.t0, flight: Math.max(1e-3, v.len / v.speed), type: v.type, projectile });
+      if (v.hit && obstacles) obstacles.addShot({ id: v.id, start: v.S.clone(), dir: v.dir.clone(), len: v.len, t0: v.t0, flight: Math.max(1e-3, v.len / v.speed), type: v.type, impact: impactOf(v.type), projectile });
     }
     const maxRangeOf = type => Math.max((weaponOf(type) || {}).maxRange || 0, ctx.minRange || 0);
     /** The share of its full strength a shot is drawn with. The core is opaque until it fades, so that the halo lies over it as before. */
@@ -469,7 +470,7 @@ void main() {
     /** Tell the rocks the path a missing bolt really flies, past its end point too, to where it has faded. */
     function missPath(v, type) {
       const len = v.flight.to - v.flown;
-      if (obstacles && len > 0) obstacles.addShot({ id: v.id, start: v.S.clone(), dir: v.dir.clone(), len, t0: v.t0, flight: Math.max(1e-3, len / v.speed), type, projectile: v.projectile });
+      if (obstacles && len > 0) obstacles.addShot({ id: v.id, start: v.S.clone(), dir: v.dir.clone(), len, t0: v.t0, flight: Math.max(1e-3, len / v.speed), type, impact: impactOf(type), projectile: v.projectile });
     }
     function launchFx(v, projectile) {                                        // muzzle: the launch phase of the shot's projectile (phaseFx.js)
       if (!projectile) return;
@@ -516,6 +517,10 @@ void main() {
       const c = waitingCharge(chargeKey(ev)); if (!c) return;
       if (ev.time < c.t0 || !c.fx) charges.splice(charges.indexOf(c), 1);
       else { c.stop = ev.time - c.t0; c.fired = true; }
+    }
+    /** A craft was taken into a hangar: charges aimed at it follow the carrier, as the weapons do. The carrier's own charge aims ahead. */
+    function followCarrier(ev) {
+      for (const c of charges) if (c.targetId === ev.craftId) c.targetId = c.sh.d.id === ev.carrierId ? null : ev.carrierId;
     }
     const chargerGone = c => { const s = c.sh; return ships.get(s.d.id) !== s || s.fxGone || s.fxGhost || !!s.fxDis || (s.d.removed && !s.fxHold); };
     function beginCharge(c) {
@@ -801,11 +806,12 @@ void main() {
     function passThrough(v) {
       v.through = true; v.flight = M.freeFlight(maxRangeOf(v.type), v.fadeShare, v.flown + v.len);
       const len = v.flight.to - v.flown - v.len;
-      if (obstacles && len > 0) obstacles.addShot({ id: v.id, start: v.E.clone(), dir: v.dir.clone(), len, t0: v.t1, flight: Math.max(1e-3, len / v.speed), type: v.type, projectile: v.projectile });
+      if (obstacles && len > 0) obstacles.addShot({ id: v.id, start: v.E.clone(), dir: v.dir.clone(), len, t0: v.t1, flight: Math.max(1e-3, len / v.speed), type: v.type, impact: impactOf(v.type), projectile: v.projectile });
     }
     function playHull(ev, fxd, v) {
       if (v && fxd.exit) passThrough(v);
-      const tg = ships.get(ev.targetId); if (!tg || tg.d.removed || tg.fxGone) return;
+      const tg = ships.get(ev.targetId); if (!tg || (tg.d.removed && !tg.d.aboard) || tg.fxGone) return;
+      // d.aboard: taken into a hangar before its shot was seen arriving. The hull keeps the marks of the hit; nothing flares where it was.
       const wp = v ? v.wp : lookOf(ev.weaponType);     // a shot whose visual is gone (pool overflow) gets the small cannon look
       let S, dir;
       if (v) { S = v.S; dir = v.dir; } else { const sh = ships.get(ev.shooterId); if (!sh) return; S = _tmp.set(sh.group.position.x, HOVER + sh.cy, sh.group.position.z); dir = _dW.copy(tg.group.position).setY(HOVER + tg.cy).sub(S).normalize(); }
@@ -817,7 +823,7 @@ void main() {
       if (!rb) { if (trigger) dst.reactorHit(tg); return; }
       const dW = dir.clone(), projectile = v ? v.projectile : hitProjectile(ev.weaponType);
       toWorld(tg, _nL.set(rb.pIn.x, rb.pIn.y, rb.pIn.z), _pW); rotN(tg, _lo.set(rb.nIn.x, rb.nIn.y, rb.nIn.z), _nW);
-      hullContactFx(_pW, _nW, dW, projectile, wp, tg);
+      if (!tg.d.aboard) hullContactFx(_pW, _nW, dW, projectile, wp, tg);
       const dL = _ld.clone();
       const marks = { projectile, holes: fxd.holes || (!fxd.reactor && ev.outcome === null && (tg.fxCond === 'damaged' || tg.fxCond === 'disabled')), blue: trigger };
       if (fxd.marks) dmg.marks(tg, rb, dL, wp, Object.assign({ exit: false }, marks));   // scorch marks; glowing holes and smoke on a craft left Damaged / Disabled; the shot that starts a bloom leaves the same ray in blue
@@ -826,7 +832,7 @@ void main() {
           if (ships.get(tg.d.id) !== tg) return;
           const out = toWorld(tg, new V3(rb.pOut.x, rb.pOut.y, rb.pOut.z), new V3()), n = rotN(tg, new V3(rb.nOut.x, rb.nOut.y, rb.nOut.z), new V3());
           const heat = wp.exit.heat, kOut = Kat(out, wp);      // a halo with capRef shrinks to fit the face, with its heat spot when it has one
-          hullExitFx(out, n, dW, projectile, wp, tg, (ref, k) => M.faceCap(tg.spec.boxes, tg.OD, rb.bOut, rb.aOut, (heat ? heat.heatSize * kOut : ref * k)) / (ref * k));
+          if (!tg.d.aboard) hullExitFx(out, n, dW, projectile, wp, tg, (ref, k) => M.faceCap(tg.spec.boxes, tg.OD, rb.bOut, rb.aOut, (heat ? heat.heatSize * kOut : ref * k)) / (ref * k));
           if (fxd.marks) dmg.marks(tg, rb, dL, wp, Object.assign({ entry: false }, marks));
         };
         if (v && !v.dead) v.exit = { at: rb.tOut, play }; else play();
@@ -852,6 +858,7 @@ void main() {
         case 'shot': chargeShot(ev); startShot(ev); break;
         case 'charge': startCharge(ev); break;
         case 'chargeEnd': cancelCharge(ev); break;
+        case 'stored': followCarrier(ev); break;
         case 'redirect': if (v) {                                             // the shot restarts from where it is and ends at the new miss point
           if (!v.launched) { v.t0 = ev.time; launch(v); }
           const tg = ships.get(ev.targetId);
@@ -916,7 +923,7 @@ void main() {
     function setQuality(share) { quality = Math.max(0, Math.min(1, share)); }
     const flash = (pos, color, amt, distance, dur) => flashLight(pos, color, amt, distance, dur, 1, true);
     const ribbons = { make: cap => look.makeRibbon(cap), vert: look.ribVert, finish: look.ribFinish, remove: travelKit.removeRibbon };     // for the fragments (asteroids.js)
-    return { ribbons, holding, waiting, renderSmoke, smoke, emit, spawn, spawnDebris, flash, rockSmoke, rockDissolve: o => dst.vanishRock(o), event, frame, reset, stats, rockImpact, setQuality, dispose, forget: dst.forget, lensActive: dst.lensActive, kappa: (pos, particle, wp) => (particle ? Kp : Kat)(pos, wp), setObstacles: o => { obstacles = o; } };
+    return { ribbons, holding, waiting, renderSmoke, smoke, emit, spawn, spawnDebris, flash, rockSmoke, rockDissolve: o => dst.vanishRock(o), event, frame, reset, stats, rockImpact, setQuality, dispose, forget: dst.forget, lensActive: dst.lensActive, kappa: (pos, particle, wp) => (particle ? Kp : Kat)(pos, wp), setObstacles: o => { obstacles = o; }, wreckMeshes: dst.wreckMeshes };
   }
 
   STS.view.createEffects = createEffects;

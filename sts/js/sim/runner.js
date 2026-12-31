@@ -45,6 +45,21 @@
     return STS.deploy.buildBattle(match, map, { stage: 'done', ready: { p1: true, p2: true }, rosters: r, placements });
   }
 
+  /** Adds what is left at the end of a battle to the team rows, over every craft, carried ones included. alive, armed, valueLeft and the
+      hull counts follow the victory rule (sim.survivors); destroyed counts wrecks. A carried craft that is neither (held by an enemy, or locked
+      in a damaged carrier) is in none of them. value: Map craftId -> cost. Returns every craft in battle order. */
+  function countCraft(world, teams, value) {
+    const every = world.crafts.concat(world.aboard).sort((a, b) => a.order - b.order), alive = new Set(sim().survivors(world));
+    for (const c of every) {
+      const t = teams[c.team];
+      if (c.condition === 'destroyed') { t.destroyed++; continue; }
+      if (!alive.has(c)) continue;
+      t.alive++; t.valueLeft += value.get(c.id); t.byHull[c.hull].alive++;
+      if (c.systems.weapons && c.weapons.length) t.armed++;
+    }
+    return every;
+  }
+
   /** Play one battle to its end (or to maxSeconds of simulated time). Always autonomous; the event queue is drained every tick. */
   function runBattle(battle, seed, opts) {
     const maxSeconds = opts && opts.maxSeconds > 0 ? opts.maxSeconds : DEFAULT_MAX_SECONDS;
@@ -91,16 +106,11 @@
       out = sim().outcome(world);
       if (out) break;
     }
-    for (const c of world.crafts) {
-      const t = teams[c.team];
-      if (c.condition === 'destroyed') { t.destroyed++; continue; }
-      t.alive++; t.valueLeft += value.get(c.id); t.byHull[c.hull].alive++;
-      if (c.systems.weapons && c.weapons.length) t.armed++;
-    }
+    const everyCraft = countCraft(world, teams, value);
     return {
       seed: seed >>> 0, mapId: battle.mapId, winner: out ? out.winner : null, reason: out ? out.reason : 'timeout',
       time: world.tick * world.dt, ticks: world.tick, teams, counts, cycles, hits,
-      crafts: world.crafts.map(c => ({ team: c.team, hull: c.hull, role: c.config.role, condition: c.condition, offline: offline.has(c.id) })),
+      crafts: everyCraft.map(c => ({ team: c.team, hull: c.hull, role: c.config.role, condition: c.condition, offline: offline.has(c.id) })),
       delivered: battle.players.map((_, t) => (world.delivered && world.delivered[t]) || 0)
     };
   }
@@ -262,5 +272,5 @@
     };
   }
 
-  STS.runner = { report, runBattle, makeBattle, batch, summarize, analyse, wilson, mixSeed, parseFleet, describeFleet, rosterCost, DEFAULT_MAX_SECONDS };
+  STS.runner = { report, runBattle, countCraft, makeBattle, batch, summarize, analyse, wilson, mixSeed, parseFleet, describeFleet, rosterCost, DEFAULT_MAX_SECONDS };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

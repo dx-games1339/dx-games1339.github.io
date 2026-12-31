@@ -9,6 +9,7 @@
    bf.setMap(map)                          draws a map and fits the view (whole map from above, or angled when options.tilt is on)
    bf.setShips([{ id, hull, team, x, y, heading, speed?, maxSpeed?, label?, state?, engines?, shield? }])   adds, updates and removes ships by id; shield = { up, frac } (sphere shown, integrity share) or null for a craft without one
    bf.updateShip(id, { x, y, heading, speed, state?, label?, shield? })   state ('intact' | 'damaged' | 'disabled' | 'bloom' | 'destroyed' | 'jump') marks the condition, engines (false) switches the engine glow off; label is redrawn only when given
+                                          aboard marks a craft in a hangar (with removed): its wreckage goes with it, and hits still being played leave their marks on the hull
    bf.setOptions({ showGrid, showAreas, showZones, showLabels, dangerZones, tilt, bloom, live })   showGrid (floor, border, grid and axis labels) and the frame rate cap start as set in Settings
                                            with showGrid off a border line appears only while a craft or the camera is near it (view.borderOff)
    bf.setView('tactical' | 'engage' | 'free' | 'top' | 'angled')   bf.view   bf.follow(id | null)   bf.setVariant('A'..'E')
@@ -16,9 +17,9 @@
    bf.setActiveZone(playerIndex | null)
    bf.setPlacement({ canGrab(id), onDrag(id, {x,y}) -> {x,y}|null, onDrop(id), onNudge(id, dx, dy, big) } | null)
                                            placement mode: dragging a grabbable ship moves it, dragging empty space pans, arrow keys nudge the selected ship
-   onContext: a right click that did not drag, or a long press on touch. id = the ship there or null, ground = the map point or null, x, y =
+   onContext: a right click that did not drag, or a long press on touch. id = the ship there or null (a wreck counts as empty space), ground = the map point or null, x, y =
    pixels relative to the canvas. The selection stays (command table). Not called in placement mode.
-   bf.getShip(id)   bf.zoomBy(factor) (factor < 1 zooms in)   bf.fit()   bf.panBy(dx, dy)   bf.select(id)   bf.stats()   bf.cameraPose()   bf.setCamera(pose)   bf.dispose()
+   bf.getShip(id)   bf.zoomBy(factor) (factor < 1 zooms in)   bf.fit()   bf.panBy(dx, dy)   bf.pick(x, y, minPx?, liveOnly?)   bf.select(id)   bf.stats()   bf.cameraPose()   bf.setCamera(pose)   bf.dispose()
    bf.kappa(at?, particle?)               the effect scale at a map point {x, y} (view centre when omitted): by that point's own distance to the camera
    bf.fx                                  the combat effects (js/view/effects.js): fx.event(simulation event), fx.reset(), fx.stats(); driven by setFxTime
    getPair() -> { shooter: id, target: id } | null     which two ships the engagement camera frames
@@ -65,6 +66,18 @@ void main() {
     } catch (e) { return null; }
   }
 
+  /** The composer of the post passes. With the smoothDistortion setting its buffers are multisampled like the canvas, so edges look the
+      same with and without the passes. Read when the composer is made. */
+  function makeComposer(T, renderer) {
+    let target;                                                      // undefined: three's own, not anti-aliased
+    if (STS.settings.get('smoothDistortion') && renderer.capabilities.isWebGL2 && renderer.getContext().getContextAttributes().antialias) {
+      target = new T.WebGLMultisampleRenderTarget(1, 1, { format: T.RGBAFormat });   // setSize gives it its size
+      target.samples = 4;
+    }
+    return new T.EffectComposer(renderer, target);
+  }
+  STS.view.makeComposer = makeComposer;
+
   STS.view.makeLensPass = makeLensPass;           // the projectile preview gives each of its views one of its own
 
   function createBattlefield(container, opts) {
@@ -99,7 +112,7 @@ void main() {
     let composer = null, bloomPass = null, lensPass = null;
     try {
       if (T.EffectComposer && T.RenderPass && T.UnrealBloomPass) {
-        composer = new T.EffectComposer(renderer); composer.setPixelRatio(renderer.getPixelRatio()); composer.addPass(new T.RenderPass(scene, camera));
+        composer = makeComposer(T, renderer); composer.setPixelRatio(renderer.getPixelRatio()); composer.addPass(new T.RenderPass(scene, camera));
         if (T.ShaderPass) lensPass = makeLensPass(T);                    // screen-space lens for the blasts' distortion spheres: enabled only while one lives
         if (lensPass) composer.addPass(lensPass);
         bloomPass = new T.UnrealBloomPass(new T.Vector2(1, 1), 0.9, 0.6, 0.7); composer.addPass(bloomPass);
@@ -362,12 +375,14 @@ void main() {
       for (const d of list) {
         const s = ships.get(d.id);
         if (s && (s.d.hull !== d.hull || s.d.team !== (d.team || 0))) { removeShip(d.id); addShip(d); }
-        else if (s) { Object.assign(s.d, d); s.trailCol = s.d.trailColor || s.col; look.place(s); look.relabel(s); }
+        else if (s) { hiding(s, d); Object.assign(s.d, d); s.trailCol = s.d.trailColor || s.col; look.place(s); look.relabel(s); }
         else addShip(d);
       }
       changed();
     }
-    function updateShip(id, patch) { const s = ships.get(id); if (!s) return; Object.assign(s.d, patch); look.place(s); if ('label' in patch) look.relabel(s); }   // a label is redrawn only when the patch carries one
+    /** A craft that is hidden or comes back (taken into a hangar, released, Restart) leaves no engine trail behind at its old place. */
+    function hiding(s, next) { if ('removed' in next && !!next.removed !== !!s.d.removed && !s.fxHold) look.clearTrail(s); }
+    function updateShip(id, patch) { const s = ships.get(id); if (!s) return; hiding(s, patch); Object.assign(s.d, patch); look.place(s); if ('label' in patch) look.relabel(s); }   // a label is redrawn only when the patch carries one
 
     function select(id) {
       selectedId = id && ships.has(id) ? id : null;
@@ -375,26 +390,35 @@ void main() {
       if (opts.onSelect) opts.onSelect(selectedId ? Object.assign({}, ships.get(selectedId).d) : null);
     }
     const _p = new V3();
-    function pick(px, py, minPx) {
-      ndc.set(px / W * 2 - 1, -(py / H) * 2 + 1); ray.setFromCamera(ndc, camera);
-      const meshes = []; for (const s of ships.values()) if (s.group.visible && !s.fxGhost) meshes.push(...s.meshes);
+    /** The craft among `list` that the ray hits (one of `meshes`), else the one whose centre is nearest on screen, within minPx. */
+    function pickAmong(list, meshes, minPx) {
       const h = ray.intersectObjects(meshes)[0];
       if (h) return h.object.userData.ship.d.id;
-      let best = null, bd = minPx || 18;                         // otherwise the ship whose centre is nearest on screen, within a few pixels
-      for (const s of ships.values()) {
-        if (!s.group.visible || s.fxGhost) continue;
+      let best = null, bd = minPx || 18;
+      for (const s of list) {
         _p.copy(s.group.position).setY(HOVER + s.cy).project(camera); if (_p.z > 1) continue;
         const d = Math.hypot((_p.x - ndc.x) * W / 2, (_p.y - ndc.y) * H / 2);
         if (d < bd) { bd = d; best = s.d.id; }
       }
       return best;
     }
+    /** The craft at a screen pixel, or null. An exploded craft is picked by its wreckage; a craft still flying wins over a wreck.
+        liveOnly leaves wrecks out. */
+    function pick(px, py, minPx, liveOnly) {
+      ndc.set(px / W * 2 - 1, -(py / H) * 2 + 1); ray.setFromCamera(ndc, camera);
+      const live = [...ships.values()].filter(s => s.group.visible && !s.fxGhost);
+      const id = pickAmong(live, live.flatMap(s => s.meshes), minPx);
+      if (id || liveOnly) return id;
+      const meshes = fx.wreckMeshes();
+      return pickAmong(new Set(meshes.map(m => m.userData.ship)), meshes, minPx);
+    }
+    const wrecked = s => fx.wreckMeshes().some(m => m.userData.ship === s);
 
     // ---------------------------------------------------------------- input: drag, wheel, pinch, keyboard
     const pointers = new Map();
     let drag = null, pinch = null, placement = null, grab = null, pressTimer = 0, longPressed = false;
     const stopPress = () => clearTimeout(pressTimer);
-    function context(at, minPx) { if (opts.onContext) opts.onContext({ id: pick(at.x, at.y, minPx), ground: groundAt(at.x, at.y), x: at.x, y: at.y }); }
+    function context(at, minPx) { if (opts.onContext) opts.onContext({ id: pick(at.x, at.y, minPx, true), ground: groundAt(at.x, at.y), x: at.x, y: at.y }); }
     function setPlacement(cfg) { placement = cfg || null; grab = null; canvas.classList.toggle('placing', !!placement); }
     const local = e => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }), dist2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -566,7 +590,7 @@ void main() {
       showEdges();
       stepDangerZones();
       const sel = ships.get(selectedId);
-      if (sel && sel.group.visible && !look.stripped(sel)) { selRing.visible = true; selRing.position.set(sel.group.position.x, HOVER - VIEW.ringDrop, sel.group.position.z); selRing.scale.copy(sel.beacon.scale).multiplyScalar(1.6); } else selRing.visible = false;
+      if (sel && (sel.group.visible && !look.stripped(sel) || wrecked(sel))) { selRing.visible = true; selRing.position.set(sel.group.position.x, HOVER - VIEW.ringDrop, sel.group.position.z); selRing.scale.copy(sel.beacon.scale).multiplyScalar(1.6); } else selRing.visible = false;
       const lensOn = !!(lensPass && composer && lensAllowed && fx.lensActive()), bloomOn = !!(composer && bloomPass && options.bloom);
       fx.renderSmoke(renderer);                                     // low resolution smoke, laid over the scene as it is drawn
       if (lensOn || bloomOn) { if (bloomPass) bloomPass.enabled = bloomOn; if (lensPass) lensPass.enabled = lensOn; composer.render(); } else renderer.render(scene, camera);
@@ -618,8 +642,8 @@ void main() {
         const p = rig.pose();
         return { x: p.x, y: -p.z, height: p.y, yaw: Math.atan2(Math.sin(p.yaw), Math.cos(p.yaw)) / DEG, tilt: -p.pitch / DEG, roll: 0, fov: camera.fov };
       },
-      /** What is drawn of a craft, which can trail the simulation by a moment: { stripped (destroyed or consumed: no marks), condition }. null: no such craft. */
-      drawn(id) { const s = ships.get(id); return s ? { stripped: look.stripped(s), condition: s.fxCond || s.d.state || 'intact' } : null; },
+      /** What is drawn of a craft, which can trail the simulation by a moment: { stripped (destroyed, consumed or hidden: no marks), condition }. null: no such craft. */
+      drawn(id) { const s = ships.get(id); return s ? { stripped: look.stripped(s) || !s.group.visible, condition: s.fxCond || s.d.state || 'intact' } : null; },
       getShip: id => ships.has(id) ? Object.assign({}, ships.get(id).d) : null,
       get options() { return Object.assign({}, options); },
       get hasPostFx() { return !!composer; }

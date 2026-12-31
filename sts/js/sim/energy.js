@@ -2,7 +2,7 @@
    (world.js puts them on the craft). Once every rules.energy.upkeepPeriod seconds a craft gains its generation and pays its upkeep; a craft that cannot
    pay goes offline for rules.energy.offlineSeconds. An offline craft does not move, pays nothing and keeps generating.
 
-   POWER SWITCHING (spec 8.11). craft.partsOff holds the ids of switched-off parts (weapon id, '<craft id>-s<index>'). A switch
+   POWER SWITCHING (spec 8.11). craft.partsOff holds the ids of switched-off parts (weapon id, '<craft id>-s<index>', converter id, hangar id). A switch
    takes rules.energy.powerSwitchSeconds and applies at its end; one runs at a time per craft (craft.power = { mode, ids, endTick }). A switched-off part
    pays no upkeep; a switched-off weapon does not aim or fire; a switched-off shield is taken out of the
    shield pool: the capacity drops, charge above the new capacity is lost, and it must be recharged after switching on again (D7, spec 8.11). */
@@ -29,12 +29,13 @@
   const weaponUsable = (c, w) => !isOff(c, w.id) && !isBusy(c, w.id);
   const hasPoweredWeapon = weaponUsable;
 
-  /** Every part of a craft that can be switched: [{ id, kind: 'weapon'|'shield'|'converter', upkeep, converter, off, busy }]. */
+  /** Every part of a craft that can be switched: [{ id, kind: 'weapon'|'shield'|'converter'|'hangar', upkeep, converter, off, busy }]. */
   function powerParts(c) {
     const part = (id, kind, upkeep) => ({ id, kind, upkeep: upkeep || 0, converter: kind === 'converter', off: isOff(c, id), busy: isBusy(c, id) });
     return c.weapons.map(w => part(w.id, 'weapon', STS.data.weapons[w.type].energyUpkeep))
       .concat(c.shieldIds.map((id, i) => part(shieldPartId(c, i), 'shield', STS.data.shields[id].energyUpkeep)))
-      .concat((c.converters || []).map(v => Object.assign(part(v.id, 'converter', 0), { transferRate: STS.data.devices[v.type].transferRate })));
+      .concat((c.converters || []).map(v => Object.assign(part(v.id, 'converter', 0), { transferRate: STS.data.devices[v.type].transferRate })))
+      .concat((c.hangars || []).map(h => part(h.id, 'hangar', 0)));
   }
   /** Ids of the switched-on, free parts whose upkeep would be saved. */
   const partsToSwitchOff = (world, c) => powerParts(c).filter(p => !p.off && !p.busy && p.upkeep > 0).map(p => p.id);
@@ -98,4 +99,5 @@
   Object.assign(sim, { isOffline, energyFraction, energyUse, stepCraftEnergy,
     activeShields, shieldOn, weaponUsable, hasPoweredWeapon, powerParts, partsToSwitchOff, switchParts, stepCraftPower });
   sim.craftSteps.push(stepCraftEnergy, stepCraftPower);                                // order: energy, then switching
+  sim.aboardSteps.push(stepCraftEnergy, stepCraftPower);
 })(typeof globalThis !== 'undefined' ? globalThis : window);

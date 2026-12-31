@@ -72,7 +72,9 @@
     /** The stats the next shot is fired with. Custom ones start the same for every projectile, with a charge as long as its pre-launch. */
     function statsNow() {
       if (chosen.weapon !== CUSTOM) return STS.data.weapons[chosen.weapon];
-      return Object.assign({ speedBase: 500, maxRange: 1000, chargeTime: P.get(chosen.projectile).preLead }, readStats()[chosen.projectile]);
+      // miss rays as the game weapon drawn with this projectile casts them, else as any weapon that casts them
+      const casts = Object.values(STS.data.weapons).filter(w => w.missRays), like = casts.find(w => w.look === chosen.projectile) || casts[0] || {};
+      return Object.assign({ speedBase: 500, maxRange: 1000, chargeTime: P.get(chosen.projectile).preLead, missRays: like.missRays, missSpread: like.missSpread }, readStats()[chosen.projectile]);
     }
     const statRows = STAT_ROWS.map(r => row(r, 'proj-w-' + r.key, () => statsNow()[r.key], value => {
       if (value === statsNow()[r.key]) return;
@@ -184,9 +186,10 @@
     const group = (title, has) => [h('h3', null, title), controls.filter(c => has(c.key)).map(c => c.el)];
     const isCore = key => key.startsWith('core');
     const isFlight = key => ['speed', 'speedMin', 'speedMax', 'kOverride', 'kMax'].includes(key);
+    const isPass = key => key.startsWith('pass');
     const properties = h('details', { class: 'proj-section', ontoggle: () => { chosen.properties = properties.open; } },
       h('summary', null, h('span', { class: 'proj-name' }, 'Properties')),
-      h('div', { class: 'proj-rows' }, [group('Core', isCore), group('Scaling and speed limits', isFlight), group('Other', key => !isCore(key) && !isFlight(key))].flat(Infinity)));
+      h('div', { class: 'proj-rows' }, [group('Core', isCore), group('Scaling and speed limits', isFlight), group('Fly-past after a miss or pass-through', isPass), group('Other', key => !isCore(key) && !isFlight(key) && !isPass(key))].flat(Infinity)));
     properties.open = chosen.properties;
     const phases = STS.ui.phaseEditor({ get: () => P.get(chosen.projectile), save: keep });
     /** Everything that belongs to the chosen projectile, after another one is picked or it is reset. */

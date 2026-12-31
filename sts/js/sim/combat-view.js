@@ -12,9 +12,10 @@
    STS.sim.combatView.shieldLook(world, c) -> { up, frac } | null: the shield sphere on the battlefield.
    STS.sim.combatView.components(world, c) -> {
      slots: { exterior: { size, used }, interior: { size, used } },
-     parts: [{ equipId, type, zone, width, partId | null, state, switchSeconds | null }]   in equipment order
+     parts: [{ equipId, type, zone, width, partId | null, state, switchSeconds | null, linked? }]   in equipment order
+             a split item (the hangar) is two parts with linked: true and one partId: its exterior tile, then its interior tile
              state: 'on' | 'off' | 'switchingOn' | 'switchingOff' | 'lost' (the craft's condition has taken it away)
-             partId: the weapon, converter or shield part id (energy.js); null for a part with no state of its own (reactors, batteries) }
+             partId: the weapon, converter, shield or hangar part id (energy.js); null for a part with no state of its own (reactors, batteries) }
 
    STS.sim.combatView.weaponRows(world, c) -> one row per weapon and converter, in G order (the decision panel's numbers):
      [{ id, group: 'G1' (weapons of one group share it), kind: 'weapon' | 'converter', type (equipment id), target | null, phase, fraction, seconds | null,
@@ -28,6 +29,24 @@
             'idle'
             'lost' | 'offline' | 'jumping' | 'switching' | 'off'   the first that applies; 'offline' and 'switching' have seconds
      target is the order's target, else the device's own. seconds is not rounded, so that the UI can move bars between ticks.
+
+   STS.sim.combatView.carriers(world, c) -> the ids of the craft around a carried one, the outermost (on the map) first
+   STS.sim.combatView.aboardCount(world, c) -> the number of craft it carries, at any depth
+
+   STS.sim.combatView.hangars(world, c) -> one card per hangar, in equipment order:
+     [{ id, group: 'G<n>' (numbered after the weapon and converter groups), number (1, 2 ...), type (equipment id),
+        mode: null | 'takeIn' | 'deploy', at: { x, y } | null, uid: action uid | null, manual, task: name | null,
+        phase, fraction, seconds | null, reason | null,
+        space: { used, size },
+        list: [{ id, name (of its hull), hull, team, condition, size, points, fraction, reason: null | 'range' | 'room' }]   in the order served
+        cargo: [{ id, name, hull, team, condition, harm | null, size, consumedIn | null, explodesIn | null, place: in list | null,
+                  hangars: [{ id, number, type, space, cargo }] }] }]   in the order taken in, nested to any depth
+     phase: 'working'   fraction fills, seconds of cycle left
+            'hold'      reason: 'range' | 'room' (nothing listed can be moved; 'range' if any entry is out of range) | 'energy'
+            'ready'     an order that has not run a tick yet
+            'idle'      no order
+            'lost' | 'aboard' | 'offline' | 'switching' | 'off'   the first that applies; 'offline' and 'switching' have seconds
+     A craft that was destroyed with its carrier is in neither list nor cargo.
 
    STS.sim.combatView.tactical(world, c) -> { name, cost, role, visibility, energy }: the texts of the Tactical info ray
 
@@ -104,14 +123,17 @@
 
   function components(world, c) {
     const equipment = c.equipment.map(id => STS.data.equipment[id]), place = STS.rules.placeSlots(c.hullDef, c.equipment);
-    let weapon = 0, shield = 0, converter = 0;                                       // numbered as in world.js makeCraft
-    const parts = equipment.map((e, i) => {
+    let weapon = 0, shield = 0, converter = 0, hangar = 0;                                       // numbered as in world.js makeCraft
+    const parts = equipment.flatMap((e, i) => {
       if (!e) return null;
-      const partId = e.type === 'weapon' ? c.weapons[weapon++].id : e.type === 'shield' ? c.id + '-s' + shield++ : e.kind === 'converter' ? c.converters[converter++].id : null;
+      const partId = e.type === 'weapon' ? c.weapons[weapon++].id : e.type === 'shield' ? c.id + '-s' + shield++ : e.kind === 'converter' ? c.converters[converter++].id
+        : e.kind === 'hangar' ? c.hangars[hangar++].id : null;
       const switching = !!c.power && c.power.ids.includes(partId);
       const state = lost(c, e.type) ? 'lost' : switching ? (c.power.mode === 'on' ? 'switchingOn' : 'switchingOff') : c.partsOff.includes(partId) ? 'off' : 'on';
-      return { equipId: e.id, type: e.type, zone: place.zones[i], width: e.slots, partId, state,
+      const tile = { equipId: e.id, type: e.type, zone: place.zones[i], width: e.slots, partId, state,
         switchSeconds: state === 'switchingOn' || state === 'switchingOff' ? secondsUntil(world, c.power.endTick) : null };
+      if (tile.zone !== 'split') return tile;
+      return ['exterior', 'interior'].map(zone => Object.assign({}, tile, { zone, width: e.split[zone], linked: true }));
     }).filter(Boolean);
     const zone = z => ({ size: c.hullDef.slots[z], used: place.used[z] });
     return { slots: { exterior: zone('exterior'), interior: zone('interior') }, parts };
@@ -199,6 +221,66 @@
     return [...groups.values()];
   }
 
+  // ---------- hangars ----------
+  const sizeOf = t => t.hullDef.integrity;                       // as in hangar.js
+  const craftFacts = t => ({ id: t.id, name: t.hullDef.name, hull: t.hull, team: t.team, condition: t.condition, size: sizeOf(t) });
+  const spaceOf = (h, cargo) => ({ used: cargo.reduce((sum, x) => sum + x.size, 0), size: STS.data.devices[h.type].space });
+
+  /** What one hangar holds, and what those craft hold. `removed`: destroyed with its carrier, nothing of it is left. */
+  function cargoOf(world, h) {
+    return h.stored.map(id => world.byId.get(id)).filter(t => !t.removed).map(t => {
+      const hull = hullVitals(world, t), place = h.mode === 'deploy' ? h.targets.indexOf(t.id) : -1;
+      return Object.assign(craftFacts(t), { harm: hull.harm, consumedIn: hull.consumedIn, explodesIn: hull.explodesIn, place: place < 0 ? null : place,
+        hangars: t.hangars.map((inner, i) => {
+          const cargo = cargoOf(world, inner);
+          return { id: inner.id, number: i + 1, type: inner.type, space: spaceOf(inner, cargo), cargo };
+        }) });
+    });
+  }
+
+  /** The list of a running order, without the entries the next tick drops. */
+  function listOf(world, c, h) {
+    if (!h.mode) return [];
+    return h.targets.map(id => ({ id, reason: sim.hangarBlocked(world, c, h, id) })).filter(x => x.reason !== 'gone').map(x => {
+      const t = world.byId.get(x.id), points = h.points[x.id] || 0;
+      return Object.assign(craftFacts(t), { points, fraction: fraction(points, sizeOf(t)), reason: x.reason });
+    });
+  }
+
+  function hangarActivity(world, c, h, list) {
+    if (lost(c, 'device')) return activity('lost');
+    if (c.aboard) return activity('aboard');
+    const stopped = unusable(world, c, h.id);
+    if (stopped && stopped[0] !== 'jumping') return activity(stopped[0], 0, stopped[1]);    // a jump does not stop a hangar
+    if (!h.mode) return activity('idle');
+    const cycle = STS.data.devices[h.type].cycle;
+    if (h.state === 'working') return activity('working', 1 - fraction(h.cycleLeft, cycle), h.cycleLeft);
+    if (h.state === 'noEnergy') return activity('hold', 0, null, 'energy');
+    if (h.state === 'waiting') return activity('hold', 0, null, list.some(x => x.reason === 'range') ? 'range' : 'room');
+    return activity('ready');
+  }
+
+  /** The ids of the craft that carry this one, the one on the map first; [] for a craft that is not aboard. */
+  function carriers(world, c) {
+    const ids = [];
+    for (let o = c; o.aboard; o = world.byId.get(o.aboard.carrierId)) ids.unshift(o.aboard.carrierId);
+    return ids;
+  }
+
+  /** How many craft this one carries, at any depth; what was destroyed with its carrier does not count. */
+  const aboardCount = (world, c) => c.hangars.reduce((sum, h) => sum + h.stored.map(id => world.byId.get(id))
+    .filter(t => !t.removed).reduce((n, t) => n + 1 + aboardCount(world, t), 0), 0);
+
+  function hangars(world, c) {
+    const groups = STS.mind.groupsOf(c), last = groups.length ? Number(groups[groups.length - 1].id.slice(1)) : 0;
+    return c.hangars.map((h, i) => {
+      const a = c.actions.find(x => x.slot === 'hangar:' + h.id), list = listOf(world, c, h), cargo = cargoOf(world, h);
+      return Object.assign({ id: h.id, group: 'G' + (last + i + 1), number: i + 1, type: h.type, mode: h.mode, at: h.at && Object.assign({}, h.at),
+        uid: a ? a.uid : null, manual: !!a && a.owner === null, task: a && a.owner !== null ? taskName(c, a.owner) : null,
+        space: spaceOf(h, cargo), list, cargo }, hangarActivity(world, c, h, list));
+    });
+  }
+
   /** What the Tactical info ray of a craft says. cost = hull and installed components; role = its name, the current one. */
   function tactical(world, c) {
     const cost = c.equipment.reduce((sum, id) => sum + STS.data.equipment[id].cost, c.hullDef.cost);
@@ -208,5 +290,5 @@
     };
   }
 
-  sim.combatView = { vitals, shieldLook, components, weaponRows, orderGroups, tactical };
+  sim.combatView = { vitals, shieldLook, components, weaponRows, orderGroups, carriers, aboardCount, hangars, tactical };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

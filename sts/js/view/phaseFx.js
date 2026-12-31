@@ -42,6 +42,8 @@
   /** Size factor of a pulsing halo, t s after it appeared (1 without a pulse): from pulseMin up to 1 and back, `pulse` times a second. */
   const pulseOf = (E, t) => (E.pulse > 0 ? E.pulseMin + (1 - E.pulseMin) * (0.5 - 0.5 * Math.cos(6.2832 * E.pulse * t)) : 1);
   const TRAIL_POINTS = 160;
+  const DRIFT_POINTS = 6;
+  const JAGGED_POINTS = 1280;                          // a dissipating trail lays a point every kink, so it needs far more
   /** n places the aiming laser searches, as offsets { a, b } (tangents) across the line to the target, inside a cone of half-angle spreadDeg.
       Each lies well off the line and about across from the one before, so that every move shows. clear(a, b) refuses a place on the target. */
   function seekPoints(n, spreadDeg, rand, clear) {
@@ -425,8 +427,11 @@ float othersAlpha() {
     const storms = [];                                    // lightning arcs of the flying shot
     const spheres = [], lensAt = new T.Vector3();         // distortion spheres of the flying shot; each effect owns its own
     let nH = 0, nR = 0, clock = 0, live = false;
-    function newRib() {
-      return { rb: kit.ribbon(TRAIL_POINTS), E: null, col: new T.Color(), pos: new Float32Array(TRAIL_POINTS * 3), t: new Float32Array(TRAIL_POINTS), a: new Float32Array(TRAIL_POINTS), head: 0, n: 0, last: -1 };
+    const jagged = E => E.zigzag > 0 || E.breakup > 0 || E.spread > 1;
+    // off: each point's own sideways offsets (a sharp one and a slow one) and how fast it thins, drawn when it is laid
+    function newRib(cap) {
+      return { cap, rb: kit.ribbon(cap), E: null, col: new T.Color(), pos: new Float32Array(cap * 3), t: new Float32Array(cap), a: new Float32Array(cap),
+        off: new Float32Array(cap * 6), laid: 0, drift: new Float32Array(4), at: new T.Vector3(), head: 0, n: 0, last: -1 };
     }
     function start(effects, shipColor) {
       clear(); live = true;
@@ -438,7 +443,9 @@ float othersAlpha() {
         } else if (E.type === 'lightning') storms.push({ E, arcs: kit.bolts.make(E) });
         else if (E.type === 'distortion' || E.type === 'distwave') spheres.push({ E, acc: E.interval || 0, held: null });
         else if (E.type === 'ribbon') {
-          const r = ribs[nR] || (ribs[nR] = newRib()); nR++;
+          const cap = jagged(E) ? JAGGED_POINTS : TRAIL_POINTS;
+          if (ribs[nR] && ribs[nR].cap < cap) { kit.removeRibbon(ribs[nR].rb); ribs[nR] = null; }
+          const r = ribs[nR] || (ribs[nR] = newRib(cap)); nR++;
           r.E = E; r.col.set(E.color); r.rb.mesh.visible = true;
         }
       }
@@ -446,30 +453,64 @@ float othersAlpha() {
     const tailOf = (E, o) => tail.copy(o.pos).addScaledVector(o.dir, -E.tail * o.k);
     /** Lay a trail point. It keeps the strength the shot has here, so the trail outlives the shot's fade. */
     function lay(r, p, time, alpha) {
-      if (r.n >= TRAIL_POINTS) { r.head = (r.head + 1) % TRAIL_POINTS; r.n--; }
-      const j = (r.head + r.n) % TRAIL_POINTS; r.pos[j * 3] = p.x; r.pos[j * 3 + 1] = p.y; r.pos[j * 3 + 2] = p.z; r.t[j] = time; r.a[j] = alpha; r.n++; r.last = time;
+      if (r.n >= r.cap) { r.head = (r.head + 1) % r.cap; r.n--; }
+      const j = (r.head + r.n) % r.cap; r.pos[j * 3] = p.x; r.pos[j * 3 + 1] = p.y; r.pos[j * 3 + 2] = p.z; r.t[j] = time; r.a[j] = alpha; r.n++; r.last = time;
+      r.at.copy(p);
+      if (!jagged(r.E)) return;
+      const f = j * 6, rnd = () => Math.random() * 2 - 1, m = r.laid % DRIFT_POINTS, d = r.drift;
+      if (!m) { d[0] = d[1]; d[1] = rnd(); d[2] = d[3]; d[3] = 0.4 * rnd(); }        // a new bend of the slow drift every few points
+      const t = m / DRIFT_POINTS, side = r.laid++ % 2 ? -1 : 1;
+      // the zig-zag, uneven in size and spacing (across the map, a little up and down, and along the way)
+      r.off[f] = 0.7 * side * Math.random() + 0.6 * rnd(); r.off[f + 1] = 0.4 * rnd(); r.off[f + 5] = 0.6 * rnd();
+      // the slow drift that bends it over longer stretches, and thinning
+      r.off[f + 2] = d[0] + (d[1] - d[0]) * t; r.off[f + 3] = d[2] + (d[3] - d[2]) * t; r.off[f + 4] = Math.random();
     }
-    const point = (r, i, out) => { const j = (r.head + i) % TRAIL_POINTS; return out.set(r.pos[j * 3], r.pos[j * 3 + 1], r.pos[j * 3 + 2]); };
+    /** A dissipating trail is laid by distance: a point every kink along the way, each with its share of the frame's time. */
+    const gap = new T.Vector3(), mid = new T.Vector3();
+    function layAlong(r, at, alpha, k) {
+      if (!r.n) { lay(r, at, clock, alpha); return; }
+      const step = r.E.kink * Math.max(1, k), from = r.last, dist = gap.copy(at).sub(r.at).length(), count = Math.min(r.cap, Math.floor(dist / step));
+      if (!count) return;
+      gap.multiplyScalar(step / dist);
+      for (let i = 1; i <= count; i++) lay(r, mid.copy(r.at).add(gap), from + (clock - from) * (i * step / dist), alpha);
+    }
+    /** Point i of a trail as it is drawn: where it was laid, moved sideways (across the trail's direction) the more the older it is. */
+    function point(r, i, out, o) {
+      const j = (r.head + i) % r.cap, E = r.E;
+      out.set(r.pos[j * 3], r.pos[j * 3 + 1], r.pos[j * 3 + 2]);
+      if (!(E.zigzag > 0)) return out;
+      // stays a line at first and bends more and more: the square of the age's share of zigTime
+      const age = Math.min(1, (clock - r.t[j]) / (E.zigTime || E.fade)), sharp = age * age, slow = sharp * sharp, amp = E.zigzag * o.k, f = j * 6;
+      const flat = Math.hypot(o.dir.x, o.dir.z) || 1, x = -o.dir.z / flat, z = o.dir.x / flat;
+      const across = amp * (r.off[f] * sharp + r.off[f + 2] * slow), up = amp * (r.off[f + 1] * sharp + r.off[f + 3] * slow);
+      const along = amp * r.off[f + 5] * sharp;
+      out.x += x * across + z * along; out.y += up; out.z += z * across - x * along;
+      return out;
+    }
     /** One trail: true when nothing of it is left. */
     function trail(r, o) {
       const E = r.E, fade = E.fade, at = tailOf(E, o);
-      if (live && clock - r.last >= Math.max(0.03, fade / 120)) lay(r, at, clock, o.alpha);
+      if (live) {
+        if (jagged(E)) layAlong(r, at, o.alpha, o.k);
+        else if (clock - r.last >= Math.max(0.03, fade / 120)) lay(r, at, clock, o.alpha);
+      }
       const lim = E.maxLen * kit.viewWidth(o.distance);
       while (r.n > 0) {
-        const far = live && point(r, 0, cur).distanceTo(at) > lim;
-        if (clock - r.t[r.head] > fade || far) { r.head = (r.head + 1) % TRAIL_POINTS; r.n--; } else break;
+        const far = live && cur.fromArray(r.pos, r.head * 3).distanceTo(at) > lim;
+        if (clock - r.t[r.head] > fade || far) { r.head = (r.head + 1) % r.cap; r.n--; } else break;
       }
       const n = r.n + (live ? 1 : 0);
       if (n < 2) { r.rb.geo.setDrawRange(0, 0); return !live && r.n === 0; }
       const w = E.width * o.k;
       for (let i = 0; i < n; i++) {
-        const laid = i < r.n, idx = (r.head + i) % TRAIL_POINTS;
-        if (laid) point(r, i, cur); else cur.copy(at);
+        const laid = i < r.n, idx = (r.head + i) % r.cap;
+        if (laid) point(r, i, cur, o); else cur.copy(at);
         const age = laid ? clock - r.t[idx] : 0, kk = Math.min(1, age / fade), u = i / (n - 1);
-        if (i > 0) point(r, i - 1, prv); else prv.copy(cur);
-        if (i + 1 < r.n) point(r, i + 1, nxt); else nxt.copy(at);
+        if (i > 0) point(r, i - 1, prv, o); else prv.copy(cur);
+        if (i + 1 < r.n) point(r, i + 1, nxt, o); else nxt.copy(at);
         const s = laid ? r.a[idx] : o.alpha;                  // where the shot was fading, the trail narrows to a point and thins out
-        kit.ribVert(r.rb, i, cur, prv, nxt, 0.5 * w * (E.taper + (1 - E.taper) * u) * s, r.col, E.opacity * Math.pow(1 - kk, E.curve) * s * s * (3 - 2 * s));
+        const wide = 1 + ((E.spread || 1) - 1) * kk, thin = laid && E.breakup > 0 ? 1 - E.breakup * r.off[idx * 6 + 4] * Math.min(1, 3 * kk) : 1;
+        kit.ribVert(r.rb, i, cur, prv, nxt, 0.5 * w * wide * (E.taper + (1 - E.taper) * u) * s, r.col, E.opacity * Math.pow(1 - kk, E.curve) * s * s * (3 - 2 * s) * thin);
       }
       kit.ribFinish(r.rb, n); return false;
     }
@@ -506,7 +547,7 @@ float othersAlpha() {
     }
     function clear() {
       stop(); storms.length = 0; spheres.length = 0;
-      for (let i = 0; i < nR; i++) { const r = ribs[i]; r.n = 0; r.head = 0; r.last = -1; r.rb.geo.setDrawRange(0, 0); r.rb.mesh.visible = false; }
+      for (let i = 0; i < nR; i++) { const r = ribs[i]; r.n = 0; r.head = 0; r.laid = 0; r.last = -1; r.rb.geo.setDrawRange(0, 0); r.rb.mesh.visible = false; }
       nH = 0; nR = 0; clock = 0;
     }
     function dispose() {

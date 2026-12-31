@@ -5,12 +5,12 @@
                   distortion spheres, static burning wreckage (one piece per cuboid plus 20 %) and a few small glowing pieces thrown out that slow to a stop with a trail
      zone rings   a flat ring runs out to the small and the large danger zone radius that the simulation put in the event (explosions of both kinds)
      rays         a craft the explosion left Damaged gets random penetration rays from the blast centre (damageFx.zoneRays)
-     bloom        a Reactor Bloom (ConditionChanged to bloom). Phase 1 (rules.reactorBloom.active, 8 s): the craft is still a craft (it moves, fires, can be shot at); the shot that triggered
+     bloom        a Reactor Bloom (ConditionChanged to bloom). Phase 1 (rules.reactorBloom.active, 25 s): the craft is still a craft (it moves, fires, can be shot at); the shot that triggered
                   the bloom left a BLUE damage ray (damageFx.marks opts.blue: the same hole and ray as the orange ones, along the shot line); a blue light flickers on the craft.
                   Phase 2: ConditionChanged bloom -> destroyed with cause 'consumed' = the craft is ELIMINATED (the simulation stops it, it no longer fires, it is no target; no ordinary
-                  explosion): the hull, frozen where it stopped (s.fxGhost: no beacon, label, trail or picking), turns white-hot and dissolves into a ball of light (4 s) and charges (1.5 s).
+                  explosion): the hull, frozen where it stopped (s.fxGhost: no beacon, label, trail or picking), turns white-hot and dissolves into a ball of light (11 s) and charges (4 s).
                   Phase 3: CraftExploded kind 'bloom' = the reactor explosion: the ball swells and fades with the blue flash, a blue flat ring and the one big distortion shock wave
-                  (no fireball, no sparks, no wreckage). Phases follow rules.reactorBloom (fuse 13.5 = 8 + 4 + 1.5; active 8)
+                  (no fireball, no sparks, no wreckage). Phases follow rules.reactorBloom (fuse 40 = 25 + 11 + 4; active 25)
      disintegrate craft the bloom's small zone removed (CraftExploded.removed): a glowing front sweeps through the hull, blocky cells drop out, pieces and dust drift away, then it is gone
      lens         up to 40 distortion spheres in a screen-space pass (needs the post-processing scripts; without them a faint fresnel shell grows and fades instead)
    const dst = STS.view.createDestructionFx(kit, dmg)      kit as in damageFx plus { scene, camera, lensPass (or null), rm, flashes }
@@ -159,8 +159,8 @@ void main() {
           if (sk.trail && k < 0.7) { sk.acc += dt * 26; if (sk.acc > 6) sk.acc = 6; while (sk.acc >= 1) { sk.acc -= 1; spawn(sk.p, randDir().multiplyScalar(0.4 * bu), 0.22 * bu, 0.06 * bu, 0.3 + 0.25 * Math.random(), '#ffd780', true, 0.7, 2, 0, '#ff4a10'); } }
         }
         b.geo.setDrawRange(0, n * 2); b.geo.attributes.position.needsUpdate = b.geo.attributes.color.needsUpdate = true;
-        // the wreck burns: embers rise from each piece for a moment (big wrecks emit less per piece, so the total stays reasonable)
-        if (t < 1.8 && dt > 0) {
+        // the wreck burns: embers rise from each piece for a moment (big wrecks emit less per piece, so the total stays reasonable); not once the wreck is in a hangar
+        if (t < 1.8 && dt > 0 && !(b.ship && b.ship.d.aboard)) {
           const share = Math.min(1, 10 / Math.max(1, b.debris.length));
           for (const d of b.debris) {
             d.acc += dt * 22 * share * (0.5 + d.size / su_) * (1 - t / 1.8); if (d.acc > 6) d.acc = 6;
@@ -207,24 +207,41 @@ void main() {
       const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.25, emissive: 0xff5a14, emissiveIntensity: 1 });
       const edgeMat = new T.LineBasicMaterial({ color: 0xff8a3a, transparent: true, blending: T.AdditiveBlending, depthWrite: false });
       const mesh = new T.Mesh(geo, mat), edges = new T.LineSegments(egeo, edgeMat); mesh.frustumCulled = edges.frustumCulled = false; group.add(mesh, edges);
-      const inverse = pieces.map(pc => new T.Matrix4().compose(new V3(pc.p.x, pc.p.y, pc.p.z), new T.Quaternion(pc.q.x, pc.q.y, pc.q.z, pc.q.w), new V3(pc.h.x * 2, pc.h.y * 2, pc.h.z * 2)).premultiply(group.matrixWorld).invert());
-      const w = { group, geo, egeo, mat, edgeMat, haloMat, halos, centres, sizes, inverse, t: 0, owner: s };
+      const local = pieces.map(pc => new T.Matrix4().compose(new V3(pc.p.x, pc.p.y, pc.p.z), new T.Quaternion(pc.q.x, pc.q.y, pc.q.z, pc.q.w), new V3(pc.h.x * 2, pc.h.y * 2, pc.h.z * 2)));
+      const inverse = local.map(m => m.clone().premultiply(group.matrixWorld).invert());
+      mesh.userData.ship = s;                                     // picking (battlefield.js): the wreckage stands for its craft
+      const w = { mesh, group, geo, egeo, mat, edgeMat, haloMat, halos, centres, sizes, local, inverse, t: 0, owner: s, stored: false };
       wrecks.push(w); while (wrecks.length > WRECK_CAP) disposeWreck(wrecks.shift());
       stepWreck(w, 0);
       return w;
     }
+    /** The meshes of the wreckage on the map (not in a hangar); userData.ship is the craft each one was. */
+    const wreckMeshes = () => wrecks.filter(w => !w.stored).map(w => w.mesh);
     /** For the miss rays: count(d, L) = the wreckage pieces the ray from `start` (unit d, length L) crosses. */
     function wreckCounter(start, far) {
       const UNIT = [{ c: { x: 0, y: 0, z: 0 }, h: { x: 0.5, y: 0.5, z: 0.5 } }], list = [];
       for (const w of wrecks) {
+        if (w.stored) continue;
         if (w.group.position.distanceTo(start) > far + 2 * (w.owner.Rb || 0) * D.wreck.spread) continue;
         for (const inv of w.inverse) list.push({ o: start.clone().applyMatrix4(inv), m: new T.Matrix3().setFromMatrix4(inv) });
       }
       const ld = new V3();
       return (d, L) => list.reduce((n, p) => { const hit = M.rayBoxes(UNIT, p.o, ld.copy(d).applyMatrix3(p.m)); return n + (hit && hit.tIn < L ? 1 : 0); }, 0);
     }
+    /** A wreck taken into a hangar (d.aboard) leaves the map with its craft, and is laid down where the craft is released, with its new heading. It cools all the while.
+        The thrown pieces are loose debris: they stay. */
+    function carryWreck(w) {
+      const s = w.owner, stored = !!s.d.aboard;
+      if (stored === w.stored) return;
+      w.stored = stored; w.group.visible = !stored;
+      if (stored) return;
+      w.group.position.copy(s.group.position); w.group.quaternion.copy(s.group.quaternion); w.group.updateMatrixWorld(true);
+      const m4 = new T.Matrix4();
+      w.local.forEach((m, i) => { m4.multiplyMatrices(w.group.matrixWorld, m); w.centres[i].setFromMatrixPosition(m4); w.inverse[i].copy(m4).invert(); });
+    }
     function stepWreck(w, dt) {
       w.t += dt;
+      carryWreck(w);
       const WK = D.wreck, heat = M.wreckHeat(w.t, WK.cool, WK.resting), h = Math.min(1.4, heat);
       _wc.copy(EMBER).lerp(HOT, clamp((h - 0.35) / 0.9, 0, 1));                               // hotter = whiter
       w.mat.emissive.copy(_wc); w.mat.emissiveIntensity = WK.heat * h * 1.8;
@@ -587,6 +604,8 @@ void main() {
     function stepBloom(s, dt) {
       const R = s.rx; if (!R || R.done) return;
       R.t += dt;
+      // In a hangar the countdown runs on, unseen: no light on the map. A consumed craft is drawn again, as the ball at its carrier.
+      if (s.d.aboard && !R.consumed) { R.lI = 0; return; }
       // The craft is a craft for the first phase only: the ball does not start to form (C stays 0) until the simulation has eliminated the craft (condition(): R.consumed)
       const sU = xs(s), st = M.bloomState(R.consumed ? Math.min(R.t, R.P.total) : Math.min(R.t, R.P.bloom), R.P, B, xr(s), sU), L = st.L, C = st.C, h = st.hull;
       R.lvl = L; R.c = C;
@@ -638,12 +657,19 @@ void main() {
     // ================================================================ the played events
     /** A CraftExploded event has just arrived (it is played a moment later, on the effect clock): a craft it removes stays drawn until its dissolve has run. */
     function queued(ev) {
+      if (ev.type === 'ConditionChanged' && ev.cause === 'cargoBloom') { const s = ships.get(ev.craftId); if (s) s.fxHold = true; }   // a carrier: drawn until it has dissolved
       if (ev.type !== 'CraftExploded') return;
       for (const id of ev.removed || []) { const s = ships.get(id); if (s) s.fxHold = true; }
     }
     function condition(ev) {
       const s = ships.get(ev.craftId); if (!s) return;
       if (s.fxCond === 'destroyed' && ev.to !== 'destroyed') return;      // a slower shot's lesser result can be shown after a later one
+      if (ev.cause === 'cargoBloom') {                                     // a carrier: it disintegrates into the bloom of a craft it carried
+        s.fxCondPrev = s.fxCond || ev.from;
+        vanishShip(s, shipCentre(s, new V3()));
+        return;
+      }
+      if (ev.cause === 'carrierLost') clearBloom(s);                       // gone with its carrier: its own bloom ends without a ball
       if (ev.to === 'bloom') {
         startBloom(s); s.fxCond = 'bloom';
         if (ev.cause === 'debug') {                                           // no shot made the ray: one from a random direction
@@ -654,6 +680,7 @@ void main() {
       else if (ev.to === 'destroyed' && ev.cause === 'consumed') {            // the reactor has consumed the craft: it is ELIMINATED (the simulation has stopped it, it does not fire and is no target);
         const R = s.rx || startBloom(s);                                       // no ordinary explosion: its hull heats up and dissolves into the ball of light where it stopped (the ghost)
         if (R) R.consumed = true, R.t = R.P.bloom;                             // the consumption phase starts exactly now, whatever the effect clock has run up to
+        if (s.d.aboard) s.fxHold = true;                                       // consumed in a hangar: its hull is drawn where the carrier was (combat.js puts it there)
         s.fxGhost = true; s.beacon.visible = false; s.label.visible = false;
         dmg.fadeBloomRays(s);
         s.fxCond = 'bloom';                                                    // keeps the plain hull look (not the dead look of a destroyed craft)
@@ -735,7 +762,7 @@ void main() {
       scene.remove(eventLight);
       for (const o of owned) o.dispose();
     }
-    return { wreckCounter, vanishRock, queued, condition, explode, reactorHit, step, reset, forget, lensActive, updateLens, stats, dispose };
+    return { wreckCounter, wreckMeshes, vanishRock, queued, condition, explode, reactorHit, step, reset, forget, lensActive, updateLens, stats, dispose };
   }
 
   STS.view.createDestructionFx = createDestructionFx;

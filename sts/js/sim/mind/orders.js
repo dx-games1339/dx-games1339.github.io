@@ -10,6 +10,7 @@
   function canOrder(world, issuer, target) {
     if (!issuer || !target) return no('unknown craft');
     if (issuer === target) return no('itself');
+    if (issuer.aboard || target.aboard) return no('aboard');
     if (issuer.team !== target.team) return no('not an ally');
     if (issuer.condition === 'destroyed' || target.condition === 'destroyed') return no('destroyed');
     if (sim.isOffline(world, issuer)) return no('offline');
@@ -28,6 +29,7 @@
     const craft = world.byId.get(craftId);
     if (!craft) return no('unknown craft');
     if (craft.condition === 'destroyed') return no('destroyed');
+    if (craft.aboard) return no('it is aboard');
     if (!mind.data().roles[roleId]) return no('unknown role');
     if (!mind.roleStatus(roleId).ready) return no('role not playable');
     if (!craft.mind) return no('craft does not think');
@@ -43,9 +45,9 @@
   function roleMenu(world, craft, debug) {
     if (!debug || !craft || !craft.mind) return null;
     const next = craft.mind.nextRole, value = next ? next.roleId : craft.config.role;
-    const disabled = craft.condition === 'destroyed';
+    const disabled = craft.condition === 'destroyed' || !!craft.aboard;
     let note = '';
-    if (disabled) note = 'Destroyed: the role cannot be changed.';
+    if (disabled) note = (craft.aboard ? 'Aboard' : 'Destroyed') + ': the role cannot be changed.';
     else if (next) note = 'Now ' + STS.fleet.roleName(craft.config.role) + '. ' + (sim.canThink(craft)
       ? 'The new role takes over at the next thinking cycle.' : 'This craft is disabled and no longer thinks, so the new role will not take over.');
     return { value, disabled, note, options: STS.fleet.readyRoles().map(r => ({ id: r.id, name: r.name })),

@@ -1,5 +1,5 @@
 /* Actions (docs/ed/ACTIONS.md): persistent orders stored on a craft (craft.actions) and run every tick. Pure: no DOM, no random
-   numbers. One action per slot; a new one replaces the old, an identical one is kept as it is (rule 1). Holding is the absence of a move action
+   numbers. One action per slot; a new one replaces the old, an identical one is kept as it is (rule 1; a hangar order is extended). Holding is the absence of a move action
    (rule 7). Tasks run through actions (mind/tasks.js, the owner is the task's uid); an order without an owner is a manual one (D33).
 
    A type is { slotKind, params: [names],
@@ -8,7 +8,10 @@
      assignees(world, craft) -> [{ slot, label, reason }]  optional: one row per component (else one row, the slot kind)
      step(world, craft, action) -> reason | null     the action is over ('completed' | 'cancelled')
      apply(world, craft, action) -> state            drive the device (not while offline); 'completed' ends the action
-     release(world, craft, action, reason) }         the action left the craft */
+     release(world, craft, action, reason)           the action left the craft
+     start(world, craft, action)                     optional: a new action, before its first tick
+     extend(world, craft, action, params)            optional: an order of the same type on the slot adds to the action instead of replacing it
+     aboard: true }                                  a craft in a hangar can be given this type (no other) */
 (function (root) {
   'use strict';
   const STS = root.STS = root.STS || {}, sim = STS.sim = STS.sim || {};
@@ -25,7 +28,7 @@
     const out = {};
     for (const k of spec.params) {
       const v = (params || {})[k];
-      out[k] = !Array.isArray(v) ? v : k === 'partIds' ? [...new Set(v)].sort() : v.slice();   // parts: a set; assignees keep their order
+      out[k] = !Array.isArray(v) ? v : k === 'partIds' ? [...new Set(v)].sort() : k === 'targetIds' ? [...new Set(v)] : v.slice();   // parts: a set; craft to carry keep their order, once each
     }
     return out;
   }
@@ -56,13 +59,18 @@
     if (!c) return no('unknown craft');
     if (!spec) return no('unknown action type');
     if (c.condition === 'destroyed') return no('destroyed');
+    if (c.aboard && !spec.aboard) return no('it is aboard');
+    const named = order.params && world.byId.get(order.params.targetId != null ? order.params.targetId : order.params.assigneeId);
+    if (named && named.aboard) return no('target is aboard');
     const slot = order.slot || (spec.slotOf ? spec.slotOf(order.params || {}) : spec.slotKind);
     if (slot !== spec.slotKind && !slot.startsWith(spec.slotKind + ':')) return no('wrong slot');
     const params = normalize(spec, order.params), owner = opts.owner != null ? opts.owner : null;
     const refused = (spec.unavailable && spec.unavailable(world, c)) || (spec.check && spec.check(world, c, params, slot));
     if (refused) return no(refused);
     const old = c.actions.find(a => a.slot === slot);
-    if (old && old.type === order.type && JSON.stringify(old.params) === JSON.stringify(params)) {   // rule 1: the device state stays
+    const adds = !!old && old.type === order.type && !!spec.extend;
+    if (adds) spec.extend(world, c, old, params);
+    if (adds || (old && old.type === order.type && JSON.stringify(old.params) === JSON.stringify(params))) {   // rule 1: the device state stays
       old.owner = owner; old.progress = { shots: 0, hits: 0, given: 0 };
       if (owner != null && hooks.ordered) hooks.ordered(world, c, old);
       if (owner == null && hooks.manual) hooks.manual(world, c, slot);
@@ -72,6 +80,7 @@
     listen(world);
     const action = { uid: ++world.actionSeq, type: order.type, slot, params, owner, state: 'pending', progress: { shots: 0, hits: 0, given: 0 } };
     c.actions.push(action);
+    if (spec.start) spec.start(world, c, action);
     if (owner != null && hooks.ordered) hooks.ordered(world, c, action);
     world.events.emit('ActionSet', { craftId: c.id, uid: action.uid, actionType: action.type, slot });
     advance(world, c, action);
@@ -94,7 +103,7 @@
   function assignees(world, craft, type) {
     const spec = types.get(type);
     if (!spec) return [];
-    const reason = craft.condition === 'destroyed' ? 'destroyed' : (spec.unavailable && spec.unavailable(world, craft)) || null;
+    const reason = craft.condition === 'destroyed' ? 'destroyed' : craft.aboard && !spec.aboard ? 'it is aboard' : (spec.unavailable && spec.unavailable(world, craft)) || null;
     const rows = spec.assignees ? spec.assignees(world, craft) : [{ slot: spec.slotKind, label: spec.label }];
     return rows.map(r => { const why = reason || r.reason || null; return { slot: r.slot, label: r.label, available: !why, reason: why }; });
   }
@@ -336,7 +345,7 @@
 
   function powerType(mode) {
     const off = mode === 'off';
-    return { slotKind: 'power', label: 'Power', params: ['partIds'],
+    return { slotKind: 'power', label: 'Power', params: ['partIds'], aboard: true,
       check(world, c, p) {
         const known = new Set(sim.powerParts(c).map(x => x.id));
         return Array.isArray(p.partIds) && p.partIds.length && p.partIds.every(id => known.has(id)) ? null : 'unknown part';
@@ -357,6 +366,70 @@
   }
   register('switchOn', powerType('on'));
   register('switchOff', powerType('off'));
+
+  // ---------- hangar ----------
+  // The list of craft lives on the hangar (hangar.js: the cycles and the list edits work on it), so the action does not keep targetIds.
+  // Ordering the same type again adds to the list; the cycle runs on. For deploy, the newest position is the one for the whole list.
+  // Range and space are not asked about: the cycle does that. hangar.js ends the action when the order ends.
+  const hangarAt = (c, slot) => c.hangars.find(h => 'hangar:' + h.id === slot);
+  const hangarRows = (world, c) => c.hangars.map((h, i) => ({ slot: 'hangar:' + h.id, label: STS.data.devices[h.type].name + ' ' + (i + 1),
+    reason: c.partsOff.includes(h.id) ? 'switched off' : null }));
+  const hangarUnavailable = (world, c) => !c.hangars.length ? 'it has no hangar'
+    : c.systems.weapons ? null : 'its hangar cannot be used (craft is ' + c.condition + ')';
+
+  /** The first refusal among the chosen craft: one bad entry refuses the whole order. */
+  function craftRefusal(ids, refusalOf) {
+    if (!Array.isArray(ids) || !ids.length) return 'no craft chosen';
+    for (const id of ids) { const why = refusalOf(id); if (why) return why; }
+    return null;
+  }
+
+  function hangarType(label, params, check) {
+    const position = a => (a.type === 'deploy' ? { x: a.params.x, y: a.params.y } : null);
+    return { slotKind: 'hangar', label, params,
+      unavailable: hangarUnavailable,
+      assignees: hangarRows,
+      check(world, c, p, slot) {
+        const h = hangarAt(c, slot);
+        return h ? check(world, c, p, h) : 'no such hangar';
+      },
+      start(world, c, a) {
+        sim.hangarStart(hangarAt(c, a.slot), a.type, a.params.targetIds, position(a));
+        delete a.params.targetIds;
+      },
+      extend(world, c, a, p) {
+        const h = hangarAt(c, a.slot);
+        for (const id of p.targetIds) sim.hangarAppend(world, c.id, h.id, id);     // one already listed stays where it is
+        delete p.targetIds;
+        Object.assign(a.params, p);
+        h.at = position(a);
+      },
+      step(world, c, a) {
+        if (!c.systems.weapons) return 'cancelled';
+        return hangarAt(c, a.slot).mode === a.type ? null : 'completed';
+      },
+      apply(world, c, a) {
+        const h = hangarAt(c, a.slot);
+        if (!sim.weaponUsable(c, h)) return 'paused';
+        return h.state === 'working' ? 'running' : 'waiting';
+      },
+      release(world, c, a) { sim.hangarStop(hangarAt(c, a.slot)); },               // replaced or cancelled: every point is lost
+    };
+  }
+
+  /** Why this craft cannot be listed to be taken in, or null (also asked by the command table). */
+  function takeInRefusal(world, c, id) {
+    const t = world.byId.get(id);
+    if (!t) return 'unknown target';
+    if (t === c) return 'it cannot take itself in';
+    if (t.aboard) return 'target is aboard';
+    if (t.removed || (t.bloom && t.bloom.consumed)) return 'nothing of it is left';
+    return t.condition === 'destroyed' ? 'it is a wreck' : null;
+  }
+  register('takeIn', hangarType('Take in', ['targetIds'], (world, c, p) => craftRefusal(p.targetIds, id => takeInRefusal(world, c, id))));
+  register('deploy', hangarType('Deploy', ['targetIds', 'x', 'y'], (world, c, p, h) =>
+    craftRefusal(p.targetIds, id => (h.stored.includes(id) ? null : 'it is not in this hangar'))
+      || (insideMap(world, p) ? null : 'position is outside the map')));
 
   // ---------- marker ----------
   register('placeMarker', { slotKind: 'marker', label: 'Marker', params: ['markerType', 'x', 'y', 'range', 'value', 'lifetime', 'assignees', 'targetId'],   // the last five: optional
@@ -423,6 +496,7 @@
     return p.data != null && (typeof p.data !== 'object' || Array.isArray(p.data)) ? 'data must be an object' : null;
   }, (world, c, p) => STS.mind.modifyMarker(world, c, p.markerId, p)));
 
-  sim.actions = { register, set, cancel, hold, list, assignees, transferAllowance, transferred, hooks };
+  sim.actions = { register, set, cancel, hold, list, assignees, takeInRefusal, transferAllowance, transferred, hooks };
   sim.craftSteps.push(stepCraftActions);
+  sim.aboardSteps.push(stepCraftActions);                    // aboard, only power orders exist (hangar.js ends the others)
 })(typeof globalThis !== 'undefined' ? globalThis : window);

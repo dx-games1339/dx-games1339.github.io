@@ -5,6 +5,7 @@
        combat       hulls (without their 3D model), weapons, shields, modules, devices, rules (everything in rules except rules.projectile)
        effects      view.kappa (effect scale vs. camera distance: the K exponents), shield, destruction, bloom, environment, asteroids, trail, highlight
        projectiles  rules.projectile (shot speed and miss spreads) (what a shot looks like is in its projectile, not here)
+     A split item's `slots` is not read from a file: it is always the sum of its `split`.
      `equipment` is not stored: it is rebuilt from weapons, shields, modules and devices. Hull ids, 3D models and the map list are not part of the balance.
 
    RULES OF A FILE
@@ -31,7 +32,7 @@
     projectiles: [{ path: 'rules.projectile' }]
   };
   /** Numbers that must stay whole (counts and slots), matched against the full path. */
-  const INTEGER = /(^|\.)(slots\.exterior|slots\.interior|slots|cost|cuboids|missRays|N|count|Count|cells|Cells|pieces|Pieces|puffs|pool|sprites|maxFleet|maxStepsPerFrame|zoneRays|maxDecals|maxHoles)$/;
+  const INTEGER = /(^|\.)(slots\.exterior|slots\.interior|split\.exterior|split\.interior|slots|cost|cuboids|missRays|N|count|Count|cells|Cells|pieces|Pieces|puffs|pool|sprites|maxFleet|maxStepsPerFrame|zoneRays|maxDecals|maxHoles)$/;
   /** Settings the game no longer has. Files saved before their removal still load; the value is ignored. */
   const RETIRED = [...['firefly', 'raptor', 'bastion'].map(k => 'combat.hulls.' + k + '.ceasefireEnergy'), 'combat.rules.energy.ceasefireEnergy', 'combat.rules.visibilityDebuff', ...['c1_cannon', 'c1_medium_cannon', 'c1_large_cannon', 'c2_small_cannon', 'c2_medium_cannon', 'c2_large_cannon'].map(k => 'combat.weapons.' + k + '.visibilityIncrease'), 'effects.view.shield.radSmallSize', 'effects.view.shield.radSmallMul', 'effects.view.shield.radMidSize', 'effects.view.shield.radMidMul', 'effects.view.shield.radBigSize', 'effects.view.shield.radBigMul', 'effects.view.shield.bastionOfRaptor', 'effects.view.destruction.classScale', 'combat.rules.reactorBloom', 'combat.rules.maxShieldsPerCraft', 'combat.rules.movement.turnSizeFactor',
     'combat.hulls.firefly.turnValue', 'combat.hulls.raptor.turnValue', 'combat.hulls.bastion.turnValue', 'combat.modules.medium_battery_array',
@@ -43,6 +44,10 @@
 
   /** [min, max] of the craft shape settings: the slider ends on the balance screen, and the limits of a file. */
   const RANGES = { modelScale: [0.25, 4], cuboids: [1, 80], explosionScaling: [0.1, 4] };
+  /** Settings that must be above 0: a hangar's cycle is a length of time. */
+  const ABOVE_ZERO = /^combat\.devices\.\w+\.cycle$/;
+  /** A split item's slots follow its split (catalog.js). */
+  const sumSplits = devices => { for (const d of Object.values(devices || {})) if (d.split) d.slots = d.split.exterior + d.split.interior; };
   /** Settings whose max is only the slider end: a typed value or a file may go above it (extended configuration). The min still applies. */
   const OPEN_MAX = ['explosionScaling'];
 
@@ -89,6 +94,7 @@
       if (base >= 0 && patch < 0) problems.push(path + ': must not be negative');
       else if (Number.isInteger(base) && INTEGER.test(path) && !Number.isInteger(patch)) problems.push(path + ': must be a whole number');
       else if (LOCKED.test(path) && patch !== base) problems.push(path + ': cannot be changed');
+      else if (ABOVE_ZERO.test(path) && !(patch > 0)) problems.push(path + ': must be above 0');
       else {
         const craft = /^combat\.hulls\.\w+\.(modelScale|cuboids|explosionScaling)$/.exec(path), key = craft && craft[1], open = OPEN_MAX.includes(key);
         if (key && (patch < RANGES[key][0] || (!open && patch > RANGES[key][1]))) problems.push(path + (open ? ': must be at least ' + RANGES[key][0] : ': must be from ' + RANGES[key].join(' to ')));
@@ -131,6 +137,7 @@
       mergeInto(data, file.sections[s]);
     }
     for (const path of RETIRED) { const ks = path.split('.').slice(1), last = ks.pop(), o = getPath(data, ks.join('.')); if (o) delete o[last]; }
+    sumSplits(data.devices);
     data.rules.reactorBloom = STS.bloomRule(data.view.bloom);       // follows the file's phase times
     data.equipment = Object.assign({}, data.weapons, data.shields, data.modules, data.devices);
     return freeze(data);
@@ -143,7 +150,7 @@
   const baseData = STS.data;                                   // frozen, built in
   const defaultsData = baseData ? clone(baseData) : null;
   const defaultsFile = defaultsData ? exportFile(defaultsData, 'Default balance') : null;
-  const api = { FORMAT, VERSION, SECTIONS, KEY, RANGES, validate, build, exportFile, loadError: null, active: null, defaults: defaultsFile };
+  const api = { FORMAT, VERSION, SECTIONS, KEY, RANGES, validate, build, exportFile, sumSplits, loadError: null, active: null, defaults: defaultsFile };
   api.diff = file => validate(file);
   /** Tell the user's browser to keep this file as the balance for the next load. Returns false when storage is not available. */
   api.store = file => { try { root.localStorage.setItem(KEY, JSON.stringify(file)); return true; } catch (e) { return false; } };

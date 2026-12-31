@@ -189,19 +189,31 @@
   const SLOT_ZONES = Object.freeze(['exterior', 'interior']);
   /** A hull id, or a hull-like object (a Constructor loadout: { slots, energyMax, moveUpkeep }). */
   const hullOf = h => typeof h === 'string' ? D().hulls[h] : h;
-  /** Puts the equipment into the hull's slots. An item is never split between the two kinds. Interior-only items go inside; the others fill
-      the exterior as far as any combination can (a subset sum), which leaves the most interior room, so whatever can fit does fit.
-      -> { zones: [zone per id, null for an unknown id], used: { exterior, interior }, fits }. used.interior exceeds the hull when it does not fit. */
+  /** Puts the equipment into the hull's slots. An item is never moved between the two kinds to suit the hull. A 'split' item takes its own
+      number of each kind first. Interior-only items go inside; the 'any' items fill what is left of the exterior as far as any combination
+      can (a subset sum), which leaves the most interior room, so whatever can fit does fit.
+      -> { zones: [zone per id ('split' for a split item), null for an unknown id], used: { exterior, interior }, fits }.
+      A used count exceeds the hull's when the equipment does not fit. */
   function placeSlots(hullId, ids) {
     const cap = hullOf(hullId).slots, list = (ids || []).map(id => D().equipment[id] || null), reach = new Map([[0, []]]);
+    const fixed = splitSlots(list), room = cap.exterior - fixed.exterior;
     list.forEach((e, i) => {
       if (!e || e.zone !== 'any') return;
-      for (const [n, set] of Array.from(reach)) if (n + e.slots <= cap.exterior && !reach.has(n + e.slots)) reach.set(n + e.slots, set.concat(i));
+      for (const [n, set] of Array.from(reach)) if (n + e.slots <= room && !reach.has(n + e.slots)) reach.set(n + e.slots, set.concat(i));
     });
-    const outside = new Set(reach.get(Math.max(...reach.keys()))), used = { exterior: 0, interior: 0 };
-    const zones = list.map((e, i) => { if (!e) return null; const z = outside.has(i) ? 'exterior' : 'interior'; used[z] += e.slots; return z; });
-    return { zones, used, fits: used.interior <= cap.interior };
+    const outside = new Set(reach.get(Math.max(...reach.keys()))), used = Object.assign({}, fixed);
+    const zones = list.map((e, i) => {
+      if (!e) return null;
+      if (e.zone === 'split') return 'split';
+      const z = outside.has(i) ? 'exterior' : 'interior';
+      used[z] += e.slots;
+      return z;
+    });
+    return { zones, used, fits: used.exterior <= cap.exterior && used.interior <= cap.interior };
   }
+  /** Slots of each kind that the split items of a list of definitions take. */
+  const splitSlots = list => list.reduce((s, e) => e && e.zone === 'split'
+    ? { exterior: s.exterior + e.split.exterior, interior: s.interior + e.split.interior } : s, { exterior: 0, interior: 0 });
   /** Are all these ids known equipment, and do they fit a hull with these slots ({ exterior, interior })? */
   const equipmentFits = (slots, ids) => ids.every(id => D().equipment[id]) && placeSlots({ slots }, ids).fits;
   /** Figures worked out from a weapon's numbers, for the Game balance screen. null where the divisor is 0. */
@@ -232,8 +244,10 @@
     }
     const place = placeSlots(craft.hull, craft.equipment), slots = place.used;
     if (!place.fits) {
-      const need = slots.exterior + slots.interior, inside = (craft.equipment || []).reduce((s, id) => { const e = D().equipment[id]; return s + (e && e.zone === 'interior' ? e.slots : 0); }, 0);
-      errors.push(inside > hull.slots.interior ? hull.name + ' has ' + hull.slots.interior + ' interior slots but the interior-only equipment needs ' + inside + '.'
+      const list = (craft.equipment || []).map(id => D().equipment[id]), split = splitSlots(list);
+      const need = slots.exterior + slots.interior, inside = split.interior + list.reduce((s, e) => s + (e && e.zone === 'interior' ? e.slots : 0), 0);
+      errors.push(split.exterior > hull.slots.exterior ? hull.name + ' has ' + hull.slots.exterior + ' exterior slots but the equipment needs ' + split.exterior + ' of them.'
+        : inside > hull.slots.interior ? hull.name + ' has ' + hull.slots.interior + ' interior slots but the ' + (split.interior ? 'equipment needs ' : 'interior-only equipment needs ') + inside + '.'
         : hull.name + ' cannot hold this equipment (' + need + ' slots; ' + hull.slots.exterior + ' exterior, ' + hull.slots.interior + ' interior): an item cannot be split between the two.');
     }
     return { ok: !errors.length, errors, slots, slotsUsed: slots.exterior + slots.interior, cost };
@@ -248,13 +262,14 @@
   }
 
   /** Energy budget of a hull with its equipment (spec 8.11), all parts on. Per second: generation comes from modules only, upkeep from weapons and
-      shields, moving adds the hull's share. shotCosts = one entry per weapon, in equipment order. Unknown ids are ignored (validateCraft reports them). */
+      shields, moving adds the hull's share. workingUse is what the
+      devices with an energyRate (hangars) add while they work; it is part of neither upkeep. shotCosts = one entry per weapon, in equipment order. Unknown ids are ignored (validateCraft reports them). */
   function energyStats(hullId, equipmentIds) {
     const hull = hullOf(hullId), parts = (equipmentIds || []).map(id => D().equipment[id]).filter(Boolean);
     const sum = (types, key) => parts.filter(e => types.includes(e.type)).reduce((s, e) => s + (e[key] || 0), 0);
     const upkeepStill = sum(['weapon', 'shield'], 'energyUpkeep');
     return { energyMax: (hull.energyMax || 0) + sum(['module'], 'energyMax'), generation: sum(['module'], 'generation'),
-      upkeepStill, upkeepMoving: upkeepStill + (hull.moveUpkeep || 0), shotCosts: parts.filter(e => e.type === 'weapon').map(e => e.shotEnergy || 0) };
+      upkeepStill, upkeepMoving: upkeepStill + (hull.moveUpkeep || 0), workingUse: sum(['device'], 'energyRate'), shotCosts: parts.filter(e => e.type === 'weapon').map(e => e.shotEnergy || 0) };
   }
 
   /** Energy budget sheet of a stationary craft that is not hit. Full fire = every weapon that can pay its shot, on the average aim

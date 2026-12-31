@@ -36,28 +36,63 @@
   const STATS = [['evaluationRadius', 'Evaluation range', ' u'], ['intelligence', 'Intelligence'], ['preferredRange', 'Preferred range', ' u'],
     ['aggression'], ['caution'], ['opportunism'], ['focus'], ['responsiveness'], ['authority'], ['minFireEnergy', 'Minimum energy to fire', '%']];
 
-  /* The line under the console's title: the hull, the role in brackets and an information mark with the craft's stats.
+  /* The line under the console's title: the hull, the role in brackets and an information mark. Its popup holds the craft's stats,
+     its role labels and the markers it is assigned to; a marker is pointed at (it lights up on the map) or pressed (opens its info).
      Part of the dock, so only large screens have it.
-     STS.ui.createCraftSummary() -> { el, update(world, craft | undefined) }     hidden without a craft */
-  STS.ui.createCraftSummary = function () {
+     STS.ui.createCraftSummary({ choose(markerId), chosen() }) -> { el, update(world, craft | undefined), pointed() }   hidden without a craft */
+  STS.ui.createCraftSummary = function (opts) {
     const name = h('span'), mark = h('button', { type: 'button', class: 'craft-info', 'aria-label': 'Craft stats' }, 'i');
     const el = h('div', { class: 'craft-summary' }, name, mark);
     el.hidden = true;
-    let craft = null, shown = '';
+    let craft = null, world = null, shown = '', pointed = null;
     const rows = () => STATS.map(([key, label, unit]) => [label || STS.data.decisions.craftValues[key].label,
       String(Math.round(craft.mind.settings[key] * 100) / 100) + (unit || '')]);
-    STS.ui.tooltip.attach(mark, () => h('dl', { class: 'tip-stats' }, rows().map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v)))));
+    const markers = () => world.markers.filter(m => world.tick < m.deadlineTick && m.assignees.includes(craft.id));
+    // kept and filled in place, so that a redraw does not take a button from under the pointer or the keyboard
+    const stats = h('dl', { class: 'tip-stats' }), tags = h('ul', { class: 'tip-tags' }), list = h('ul', { class: 'tip-markers' });
+    const box = h('div', { class: 'tip-craft' }, h('b', null, 'Craft stats'), stats, h('h4', null, 'Markers'), list, h('h4', null, 'Role labels'), tags);
+    const items = new Map();                                        // marker id -> { li, button }
+    const none = h('li', { class: 'tip-none' }, 'None');
+    function item(id) {
+      let it = items.get(id);
+      if (it) return it;
+      const button = h('button', { type: 'button', 'data-key': id,
+        onpointerenter: () => { pointed = button; }, onpointerleave: () => { if (pointed === button) pointed = null; },
+        onfocus: () => { pointed = button; }, onblur: () => { if (pointed === button) pointed = null; },
+        onclick: () => { pointed = null; STS.ui.tooltip.hide(); opts.choose(id); } });
+      button.dataset.marker = id;
+      items.set(id, it = { li: h('li', null, button), button });
+      return it;
+    }
+    function fill() {
+      stats.replaceChildren(...rows().map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v))));
+      const own = STS.mind.tagsOf(craft);
+      tags.replaceChildren(...(own.length ? own.map(t => h('li', null, t)) : [h('li', { class: 'tip-none' }, 'None')]));
+      const nodes = markers().map(m => {
+        const it = item(m.id);
+        text(it.button, STS.mind.markerName(m));
+        it.button.setAttribute('aria-pressed', String(opts.chosen() === m.id));
+        return it.li;
+      });
+      const next = nodes.length ? nodes : [none];
+      for (const node of [...list.children]) if (!next.includes(node)) node.remove();
+      next.forEach((node, i) => { if (list.children[i] !== node) list.insertBefore(node, list.children[i] || null); });
+      return box;
+    }
+    STS.ui.tooltip.attach(mark, fill, { interactive: true });
 
-    function update(world, c) {
-      craft = c && c.mind ? c : null;
+    function update(w, c) {
+      world = w; craft = c && c.mind ? c : null;
       el.hidden = !craft;
       if (!craft) return;
       const hull = (craft.hullDef || STS.data.hulls[craft.hull]).name;
       text(name, hull + ' (' + STS.fleet.roleName(craft.mind.role) + ')');
-      const now = craft.id + JSON.stringify(rows());
+      const now = JSON.stringify([craft.id, rows(), STS.mind.tagsOf(craft), markers().map(m => m.id), opts.chosen()]);
       if (now !== shown) { shown = now; STS.ui.tooltip.refresh(mark); }     // an open tooltip follows the chosen craft
     }
-    return { el, update };
+    /** The marker whose button is under the pointer or has the focus, while it is still to be seen. */
+    const pointedId = () => pointed && pointed.isConnected && !pointed.closest('[hidden]') ? pointed.dataset.marker : '';
+    return { el, update, pointed: pointedId };
   };
 
   STS.ui.createCraftConsole = function () {

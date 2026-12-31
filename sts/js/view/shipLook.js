@@ -213,6 +213,7 @@ void main() {
       s.group.position.set(d.x, HOVER, -d.y); s.group.rotation.y = d.heading + Math.PI / 2;         // the model's nose is +z
       s.group.updateMatrixWorld(true);
     }
+    function clearTrail(s) { s.ribbon.S.length = 0; s.ribbon.emitting = false; }
     function relabel(s) { s.label.visible = labelsOn && !s.labelHidden && !!s.d.label && !stripped(s); if (s.d.label) setText(s.label, s.d.label); }
     function remove(s) {
       root3.remove(s.group, s.hlGlow);
@@ -256,7 +257,7 @@ void main() {
       shipFx.dispose(); scene.remove(root3);
     }
 
-    return { make, place, relabel, stripped, flatRing, remove, step, dispose, edgeMat, textSprite, setText, soft, ringTex, setLabels(on) { labelsOn = !!on; }, root: root3, makeRibbon, ribVert, ribFinish, viewHeight: ctx.viewHeight, LOGD: { V1: LOGD_V1, V2: LOGD_V2, F1: LOGD_F1, F2: LOGD_F2 } };
+    return { make, place, relabel, clearTrail, stripped, flatRing, remove, step, dispose, edgeMat, textSprite, setText, soft, ringTex, setLabels(on) { labelsOn = !!on; }, root: root3, makeRibbon, ribVert, ribFinish, viewHeight: ctx.viewHeight, LOGD: { V1: LOGD_V1, V2: LOGD_V2, F1: LOGD_F1, F2: LOGD_F2 } };
   }
 
   STS.view.createShipLook = createShipLook;

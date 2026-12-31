@@ -80,11 +80,11 @@
       role.replaceChildren(...STS.fleet.readyRoles().map(r => h('option', { value: r.id }, r.name)));      // a loaded file may add roles
       nameIn.value = doc.name; role.value = doc.config.role; for (const v of values) v.input.value = STS.fleet.valueOf(doc.config, v.key); size.value = String(doc.cls); undo.disabled = !history.length;
       for (const f of fields) f.input.value = f.get();
-      const e = STS.rules.energyStats(doc, doc.equipment), n = x => Math.round(x * 100) / 100;
+      const e = STS.rules.energyStats(doc, doc.equipment);
       const total = doc.equipment.reduce((sum, id) => sum + D.equipment[id].cost, doc.cost);
       summary.replaceChildren(
         h('p', null, 'Total cost ' + total + '.'),
-        h('p', null, 'Energy: capacity ' + n(e.energyMax) + ', generation ' + n(e.generation) + '/s, upkeep ' + n(e.upkeepStill) + '/s still, ' + n(e.upkeepMoving) + '/s moving.'));
+        h('p', null, STS.fleet.energyLine(e)));
       gear.update(doc, doc.equipment);
     }
     refresh();

@@ -1,6 +1,6 @@
 /* The command table (docs/ed/ACTIONS.md, D30, D34): actions in the columns. What it shows and what may be chosen
    come from the caller's model (STS.sim.targetMenu, spaceMenu, selfMenu); this only draws it, at the pointer, and keeps it up to date.
-   `on` is whatever the caller's model takes: a ship id or a map point. A column with `options` shows them as buttons.
+   `on` is whatever the caller's model takes: a ship id or a map point. A column or cell with `options` shows them as buttons.
    const menu = STS.ui.createTargetMenu(stage, { model(by, on) -> table | null, choose(by, on, slot, type, value) -> { ok, reason? }, closed() })
    menu.open(by, on, { x, y })   menu.update()   menu.close()
    Escape and a press outside close it; it closes by itself when the model has no table any more (either ship destroyed). */
@@ -45,8 +45,9 @@
 
     /** The number (Enter or OK confirms) or the option of a column that needs one. */
     function ask(slot, column, cell, label) {
-      if (column.options) {
-        const buttons = column.options.map(o => h('button', { type: 'button', class: 'btn btn-sm', onclick: () => give(slot, column.type, o.value) }, o.label));
+      const options = cell.options || column.options;       // a cell's own choices beat the column's
+      if (options) {
+        const buttons = options.map(o => h('button', { type: 'button', class: 'btn btn-sm', onclick: () => give(slot, column.type, o.value) }, o.label));
         open.field.replaceChildren(h('span', null, label + ': ' + column.field), ...buttons);
         open.field.hidden = false; open.note.textContent = '';
         place(); buttons[0].focus();

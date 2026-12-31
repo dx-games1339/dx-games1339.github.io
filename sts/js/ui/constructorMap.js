@@ -254,7 +254,7 @@
     /** Equipment and role of a scenario ship: what it will fight with when the scenario is played. */
     function shipSetup(o) {
       const D = STS.data, gear = o.equipment, hull = o.loadout || D.hulls[o.hull];
-      const e = STS.rules.energyStats(hull, gear), n = x => Math.round(x * 100) / 100;
+      const e = STS.rules.energyStats(hull, gear);
       gearEditor.update(hull, gear, o.weaponGroups);
       return [choice('Role', o.config.role, STS.fleet.readyRoles().map(r => [r.id, r.name]), v => { o.config = Object.assign({}, o.config, { role: v }); }),
         ...Object.entries(D.decisions.craftValues).map(([key, v]) => h('label', null, v.label + ' (' + v.min + ' to ' + v.max + ')', h('input', { type: 'number', min: String(v.min), max: String(v.max),
@@ -270,7 +270,7 @@
           fleet: { list: () => doc.ships.filter(s => s.team === o.team),       // a side is a fleet
             replace: ships => change(() => { let n = 0; doc.ships.forEach((s, i) => { if (s.team === o.team) doc.ships[i] = ships[n++]; }); o = doc.ships[Number(sel.slice(1))]; }) }
         })),
-        h('p', { class: 'ctor-label' }, 'Energy: capacity ' + n(e.energyMax) + ', generation ' + n(e.generation) + '/s, upkeep ' + n(e.upkeepStill) + '/s still, ' + n(e.upkeepMoving) + '/s moving.'),
+        h('p', { class: 'ctor-label' }, STS.fleet.energyLine(e)),
         ...STS.fleet.roleWarnings(o).map(t => h('p', { class: 'ctor-label' }, 'This ship ' + t + '.')),
         gearEditor.el];
     }

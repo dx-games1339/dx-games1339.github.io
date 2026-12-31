@@ -13,6 +13,7 @@
   }
 
   const LABELS = { look: 'Projectile', speed: 'Speed (units/s)', speedBase: 'Projectile speed (decides the hit time)', modelScale: 'Size (cuboid scale)', cuboids: 'Number of cuboids', explosionScaling: 'Explosion scaling', chargeTime: 'Charge time (s)', chargeRate: 'Charge energy (per s)' };
+  Object.assign(LABELS, { deploySpeed: 'Deployment speed (points per cycle)', space: 'Space (hull points)', cycle: 'Cycle (s)', energyRate: 'Energy per second working' });
   Object.assign(LABELS, { missRays: 'Miss rays (0 = off)', missSpread: 'Miss spread cone (half-angle, °)' });
   const BOUNDS = { missRays: 64, missSpread: 30, chargeRate: 100 };   // slider tops (reference editor), by key
   const words = k => { if (LABELS[k]) return LABELS[k]; const t = String(k).replace(/_/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2'); return t.charAt(0).toUpperCase() + t.slice(1); };
@@ -40,7 +41,9 @@
       'Weapons': pick('combat.weapons', named, v => `Cost ${v.cost}, impact ${v.impact}, cooldown ${v.cooldown} s${v.chargeTime > 0 ? `, charge ${v.chargeTime} s` : ''}, range ${v.maxRange}, shot speed ${v.speedBase}`),
       'Shields': pick('combat.shields', named, v => `Cost ${v.cost}, integrity ${v.integrity}, slots ${v.slots}`),
       'Engineering components': pick('combat.modules', named, v => `Cost ${v.cost}, slots ${v.slots}, capacity ${v.energyMax}, generation ${v.generation}/s`),
-      'Civilian devices': pick('combat.devices', named, v => `Cost ${v.cost}, slots ${v.slots}, transfer ${v.transferRate}/s, range ${v.range}`),
+      'Civilian devices': pick('combat.devices', named, v => v.kind === 'hangar'
+        ? `Cost ${v.cost}, slots ${v.split.exterior} ext + ${v.split.interior} int, range ${v.range}, speed ${v.deploySpeed}, space ${v.space}, cycle ${v.cycle} s, energy ${v.energyRate}/s working`
+        : `Cost ${v.cost}, slots ${v.slots}, transfer ${v.transferRate}/s, range ${v.range}`),
       'Effects': [...pick('effects.view', k => (k === 'destruction' ? 'Explosions' : k === 'bloom' ? 'Reactor bloom' : k === 'kappa' ? 'Effect distance scaling' : words(k)), settings)],
       'Game rules': general(pick('projectiles.rules', () => 'Projectile flight', settings))
     };
@@ -52,13 +55,14 @@
     const details = h('aside', { class: 'bal-details', 'aria-label': 'Item details' }, h('p', null, 'Select an item to edit its values.'));
     let selected = null;                                              // the draft value being edited, as "category/name"
     let figures = null;                                               // { draw, detach } of the shown weapon
-    const changed = () => onChange(JSON.stringify(draft.sections) !== initial);
+    const changed = () => { B.sumSplits(draft.sections.combat.devices); onChange(JSON.stringify(draft.sections) !== initial); };
 
     function control(obj, key, def, label) {
       const v = obj[key], set = x => { obj[key] = x; changed(); };
       const row = (...c) => h('div', { class: 'bal-field' }, h('span', null, words(label)), ...c);
       if (v !== null && typeof v === 'object') return h('fieldset', null, h('legend', null, words(label)), Object.keys(v).map(k => control(v, k, def[k], Array.isArray(v) ? '#' + (+k + 1) : k)));
       if (LOCKED.test(key)) return row(h('output', { title: 'Used to look the item up, so it cannot change' }, String(v) + ' (fixed)'));
+      if (key === 'slots' && obj.split) return row(h('output', { title: 'The sum of the split below' }, 'sum of the split'));
       const aria = words(label);
       if (key === 'look') {
         const looks = STS.projectiles.list();

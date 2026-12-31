@@ -39,6 +39,7 @@
     if (!root.STS.demoScenario) require('../data/demo-scenario.js');
     if (!root.STS.demo) require('../sim/demo.js');
     if (!root.STS.sim || !root.STS.sim.createWorld) require('../sim/world.js');
+    if (!root.STS.sim.store) require('../sim/hangar.js');
     if (!root.STS.sim || !root.STS.sim.stepWeapons) require('../sim/weapons.js');
     if (!root.STS.sim || !root.STS.sim.environmentVisibility) require('../sim/environment.js');
     if (!root.STS.sim || !root.STS.sim.resolveArrival) require('../sim/damage.js');
@@ -914,6 +915,11 @@
       if (!nums) return 'numbers';
       return (on && b.get('asteroidRim') === false && b.get('asteroidHalo') === false && !b.set('asteroidHalo', 1)) || 'bad';
     });
+    t('smooth edges during effects: on by default, can be turned off and is remembered', () => {
+      const mem = {}, st = { getItem: k => mem[k] || null, setItem: (k, v) => { mem[k] = v; } }, a = STS.createSettings(st);
+      const on = a.get('smoothDistortion') === true; a.set('smoothDistortion', false);
+      return (on && STS.createSettings(st).get('smoothDistortion') === false && !a.set('smoothDistortion', 1)) || 'bad';
+    });
     t('Tactical info: hull name, cost with components, role, visibility and energy as they are now; off by default', () => {
       const w = duel(['small_cannon'], 300), c = w.byId.get('p1-a'); c.energy = 12;
       const x = SIM.combatView.tactical(w, c), cost = STS.rules.validateCraft({ hull: c.hull, equipment: c.equipment }).cost;
@@ -1178,8 +1184,8 @@
       SIM.setCondition(w, 'p1-a', 'destroyed'); const e = go(w, 400);
       return (fired && ofType(e, 'ProjectileArrived').length === 1 && ofType(e, 'ShotFired').length === 0 && w.projectiles.length === 0) || 'bad';
     });
-    t('a Reactor Bloom craft can still aim and fire during its first 8 s (bloom takes no system away)', () => {
-      const w = duel(['small_cannon'], 300, { seed: 7 }), c = w.byId.get('p1-a'); SIM.assignTarget(w, 'p1-a', 0, 'p2-b'); SIM.setCondition(w, 'p1-a', 'bloom'); const e = go(w, 149);   // (an aim takes 6 to 10 s: seed 7 aims in under 8 s)
+    t('a Reactor Bloom craft can still aim and fire before the reactor consumes it (bloom takes no system away)', () => {
+      const w = duel(['small_cannon'], 300, { seed: 7 }), c = w.byId.get('p1-a'); SIM.assignTarget(w, 'p1-a', 0, 'p2-b'); SIM.setCondition(w, 'p1-a', 'bloom'); const e = go(w, 149);   // (an aim takes 6 to 10 s: seed 7 aims in time for this run)
       return (ofType(e, 'ShotFired').length >= 1 && ofType(e, 'ShotFired')[0].shooterId === 'p1-a' && c.condition === 'bloom') || 'silent';
     });
     t('when the target is destroyed: TargetLost, the weapon goes idle without a target, and a shot in flight still lands', () => {
@@ -1347,7 +1353,7 @@
     g('9 outcome: reactor hits and hull hits (8.10.5, 8.10.8)');
     const START = { intact: [], damaged: ['damaged'], disabled: ['disabled'] };
     const fromState = (state, wt, eqB) => { const w = arena(wt, eqB || []); START[state].forEach(c => SIM.setCondition(w, 'p2-b', c)); w.events.drain(); return w; };
-    t('a reactor hit is always a Reactor Bloom, from intact, damaged and disabled craft, with no outcome draw: the craft is consumed after exactly 8 s and the ball explodes after exactly 13.5 s', () => {
+    t('a reactor hit is always a Reactor Bloom, from intact, damaged and disabled craft, with no outcome draw: the craft is consumed after exactly the active time and the ball explodes after exactly the fuse (25 s and 40 s in the game, 15 s and 30 s here)', () => {
       return ['intact', 'damaged', 'disabled'].every(st0 => {
         const w = fromState(st0, 'small_cannon'), b = w.byId.get('p2-b'), st = stub(w, [REACTOR, 0.99]); const e = hitOnce(w, 'small_cannon'), k = w.tick, c = comp(e);
         const early = go(w, 149), ok1 = b.condition === 'bloom' && ofType(early, 'CraftExploded').length === 0 && !ofType(early, 'ConditionChanged').length, e1 = go(w, 1), ok2 = b.condition === 'destroyed' && ofType(e1, 'ConditionChanged').length === 1 && ofType(e1, 'CraftExploded').length === 0;
@@ -1476,7 +1482,7 @@
       const a = near(b.shield.integrity, 57, 1e-6); go(w, 130);
       return (a === true && near(b.shield.integrity, 65, 1e-6) === true) || [a, b.shield.integrity].join();
     });
-    t('8 s after the hit the reactor consumes a burning craft: it is eliminated at once (ConditionChanged bloom -> destroyed, cause consumed; MoveCancelled, destination dropped, weapons disarmed, it stops); the explosion is 5.5 s later', () => {
+    t('at the end of the active time the reactor consumes a burning craft: it is eliminated at once (ConditionChanged bloom -> destroyed, cause consumed; MoveCancelled, destination dropped, weapons disarmed, it stops); the explosion is the rest of the fuse later', () => {
       const w = burning(4), b = w.byId.get('p2-b'); SIM.assignTarget(w, 'p2-b', 0, 'p1-a'); SIM.orderMove(w, 'p2-b', 3500, 1500); go(w, 3); SIM.setCondition(w, 'p2-b', 'bloom'); w.events.drain();
       const early = go(w, 149), still = b.dest !== null && b.condition === 'bloom' && b.speed > 0 && b.systems.engines && b.systems.weapons; const e = go(w, 1), cc = ofType(e, 'ConditionChanged');
       const x1 = b.x, rest = go(w, 149);
@@ -1580,21 +1586,21 @@
       const mid = go(w, 149), ok2 = ofType(mid, 'CraftExploded').length === 0, e = go(w, 1), x = ofType(e, 'CraftExploded')[0];
       return (ok1 && cc && cc.tick === k + 150 && cc.cause === 'consumed' && ok2 && x && x.tick === k + 300 && near(x.time - k * TICK, 30, 1e-9) === true && near(b.bloom.explodesAt - b.bloom.startedAt, 30, 1e-9) === true && b.condition === 'destroyed') || JSON.stringify([cc, x]);
     });
-    t('the explosion reports the craft, its kind, its place and both zone radii; ConditionChanged bloom -> destroyed (cause consumed) comes 5.5 s earlier; the explosion happens once, at the place where the craft stopped', () => {
+    t('the explosion reports the craft, its kind, its place and both zone radii; ConditionChanged bloom -> destroyed (cause consumed) comes the rest of the fuse earlier; the explosion happens once, at the place where the craft stopped', () => {
       const w = bloomWorld(); SIM.setCondition(w, 'p2-b', 'bloom'); w.events.drain(); const e = go(w, 500), x = ofType(e, 'CraftExploded'), cc = ofType(e, 'ConditionChanged').filter(c => c.craftId === 'p2-b');
       return (x.length === 1 && x[0].craftId === 'p2-b' && x[0].x === 2000 && x[0].y === 1500 && x[0].kind === 'bloom' && x[0].smallRadius === 100 && x[0].largeRadius === 250 && cc.map(c => c.to).join() === 'destroyed' && cc[0].from === 'bloom' && cc[0].cause === 'consumed' && cc[0].tick === x[0].tick - 150) || JSON.stringify(x);
     });
-    t('the craft keeps firing while the bloom runs (first 8 s) and never again once consumed; the ball is no craft: it fires nothing, is no valid target and is not alive', () => {
+    t('the craft keeps firing while the bloom runs (the active time) and never again once consumed; the ball is no craft: it fires nothing, is no valid target and is not alive', () => {
       const w = bloomWorld(7), b = w.byId.get('p2-b'); SIM.assignTarget(w, 'p2-b', 0, 'p1-a'); SIM.setCondition(w, 'p2-b', 'bloom'); const e = go(w, 310);
       const shots = ofType(e, 'ShotFired').filter(s => s.shooterId === 'p2-b'), cc = ofType(e, 'ConditionChanged').find(c => c.cause === 'consumed');
       const r = { ok: false };
       return (shots.length >= 1 && cc && shots.every(s => s.tick < cc.tick) && ofType(go(w, 600), 'ShotFired').filter(s => s.shooterId === 'p2-b').length === 0 && b.weapons[0].target === null && r.ok === false && !w.alive().includes(b)) || [shots.length, r.reason].join();
     });
     t('a shot in flight at the moment the craft is consumed does nothing to it (no shield, no hit)', () => {
-      const w = bloomWorld(); SIM.setCondition(w, 'p2-b', 'bloom'); go(w, 148); w.events.drain(); const p = shoot(w, 'p1-a', 'p2-b', 'small_cannon'); p.arrivesAt = w.time + 3 * TICK; const e = go(w, 30);   // arrives 1 tick after the consumption (tick 80)
+      const w = bloomWorld(); SIM.setCondition(w, 'p2-b', 'bloom'); go(w, 148); w.events.drain(); const p = shoot(w, 'p1-a', 'p2-b', 'small_cannon'); p.arrivesAt = w.time + 3 * TICK; const e = go(w, 30);   // arrives 1 tick after the consumption (tick 150)
       return (ofType(e, 'ShieldHit').length + ofType(e, 'ComponentHit').length === 0 && ofType(e, 'ProjectileArrived').every(a => a.targetAlive === false) && ofType(e, 'ConditionChanged').length === 1) || JSON.stringify(e.map(x => x.type));
     });
-    t('a reactor hit through the real arrival path starts the bloom: explosion 13.5 s later, further hits that do not destroy the craft do not shorten it', () => {
+    t('a reactor hit through the real arrival path starts the bloom: explosion one fuse later, further hits that do not destroy the craft do not shorten it', () => {
       const w = arena('small_cannon', []), b = w.byId.get('p2-b'); hit(w, 'small_cannon', [REACTOR]); const k = w.tick, cond = b.condition;
       hit(w, 'small_cannon', [HULLU, 0]); const mid = b.condition; const e = go(w, 299);
       return (cond === 'bloom' && mid === 'bloom' && b.bloom.startedTick === k && ofType(e, 'CraftExploded').length === 1 && b.condition === 'destroyed' && w.tick === k + 300) || [cond, mid, w.tick - k].join();
@@ -1970,8 +1976,12 @@
     g('11 Weapon keys and the event to effect mapping');
     t('weaponKey: known types map to themselves, anything else to the small cannon look', () => FX().weaponKey('medium_cannon') === 'medium_cannon' && FX().weaponKey('small_cannon') === 'small_cannon' && FX().weaponKey('nothing') === 'small_cannon');
     const evOf = (type, o) => Object.assign({ type, tick: 1, time: 0.1 }, o);
-    t('each shot flies on 10 to 40% of the maximum range, by its own roll', () => {
+    t('each shot flies on 10 to 40% of the maximum range by default, by its own roll', () => {
       const M = FX(); return (near(M.fadeShare(0), 0.10) === true && near(M.fadeShare(0.5), 0.25) === true && near(M.fadeShare(1), 0.40) === true) || 'bad';
+    });
+    t('a projectile sets its own fly-past shares, in either order; C3 Artillery flies on 40 to 65%', () => {
+      const M = FX(), c3 = M.weaponLook('c2_large_cannon');
+      return (near(M.fadeShare(0, { passMin: 80, passMax: 20 }), 0.2) === true && near(M.fadeShare(0, c3), 0.4) === true && near(M.fadeShare(1, c3), 0.65) === true) || [c3.passMin, c3.passMax].join();
     });
     t('a free-flying shot is at full strength up to the maximum range and fades to nothing over its share of it', () => {
       const M = FX(), a = M.freeFlight(1000, 0.2), at = d => M.rangeFade(d, a);
@@ -1992,8 +2002,8 @@
     t('ShotFired becomes a shot; a huge miss is marked wide', () => { const a = FX().effectFor(evOf('ShotFired', { projectileId: 'pr1', weaponType: 'medium_cannon', hit: true, hugeMiss: false })), b = FX().effectFor(evOf('ShotFired', { projectileId: 'pr2', weaponType: 'small_cannon', hit: false, hugeMiss: true })); return (a.kind === 'shot' && a.weapon === 'medium_cannon' && a.hit && !a.wide && b.wide && !b.hit) || JSON.stringify([a, b]); });
     t('ShieldHit: deflected = absorb, penetrated = pen, bypass = none (nothing on the sphere)', () => ['deflected:absorb', 'penetrated:pen', 'bypass:none'].every(x => { const [res, mode] = x.split(':'); const f = FX().effectFor(evOf('ShieldHit', { projectileId: 'pr1', targetId: 'p2-b', weaponType: 'small_cannon', result: res, integrity: 10, max: 30, depleted: false })); return f.kind === 'shield' && f.mode === mode && f.result === res; }));
     t('ComponentHit: entry fx for hull and reactor, exit fx only when the shot penetrates; an outcome of null marks a craft that is already burning (visual only)', () => { const a = FX().effectFor(evOf('ComponentHit', { projectileId: 'pr1', targetId: 'p2-b', component: 'hull', outcome: 'damaged', penetrates: true })), b = FX().effectFor(evOf('ComponentHit', { projectileId: 'pr1', targetId: 'p2-b', component: 'reactor', outcome: null })); return (a.entry && a.exit && !b.exit && !a.visualOnly && a.component === 'hull' && b.visualOnly && b.component === 'reactor') || JSON.stringify([a, b]); });
-    t('the shot, shield, hull, condition, explosion and charge events are mapped; every other simulation event has no effect', () => {
-      const mapped = new Set(['ShotFired', 'ProjectileRedirected', 'ProjectileArrived', 'ShieldHit', 'ComponentHit', 'ConditionChanged', 'CraftExploded', 'ChargeStarted', 'ChargeCancelled']);
+    t('the shot, shield, hull, condition, explosion, charge and hangar store events are mapped; every other simulation event has no effect', () => {
+      const mapped = new Set(['ShotFired', 'ProjectileRedirected', 'ProjectileArrived', 'ShieldHit', 'ComponentHit', 'ConditionChanged', 'CraftExploded', 'ChargeStarted', 'ChargeCancelled', 'CraftStored']);
       return Object.keys(STS.sim.events).every(n => (FX().effectFor(evOf(n, { weaponType: 'small_cannon', result: 'deflected' })) !== null) === mapped.has(n)) || Object.keys(STS.sim.events).filter(n => (FX().effectFor(evOf(n, { weaponType: 'small_cannon', result: 'deflected' })) !== null) !== mapped.has(n)).join();
     });
     t('a whole shielded 10 against 10 fight: events come in non-decreasing time (the effects rely on it), every shot arrives once, every shield and hull event has its shot', () => {

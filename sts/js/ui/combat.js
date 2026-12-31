@@ -148,18 +148,28 @@
       const menu = STS.ui.createTargetMenu(stage, {
         model: menuModel,
         choose(by, on, slot, type, value) {
-          const r = typeof on !== 'string' ? STS.sim.chooseSpace(world, by, on, type, value, debug)
+          const r = typeof on !== 'string' ? STS.sim.chooseSpace(world, by, on, type, value, debug, slot)
             : on === by ? STS.sim.chooseSelf(world, by, slot, type, debug) : STS.sim.chooseTarget(world, by, on, slot, type, value, debug);
           if (r.ok) { lastInfo = 0; inspect(); announce(by + ': order given' + (typeof on === 'string' && on !== by ? ' against ' + on : '') + '.'); }
           return r;
         },
-        closed: () => { if (bf) bf.canvas.focus({ preventScroll: true }); }
+        closed: () => {
+          const back = menuFrom && menuFrom.isConnected && menuFrom.offsetParent ? menuFrom : bf && bf.canvas;
+          if (back) back.focus({ preventScroll: true });
+        }
       });
+      let menuFrom = null;                                        // the button the table was opened from, if not the map
+      /** Debug: the power table of a craft aboard, which cannot be clicked on the map; opened beside its button. */
+      function openPower(button) {
+        const b = button.getBoundingClientRect(), s = stage.getBoundingClientRect();
+        explain.release(); menuFrom = button;
+        menu.open(picked, picked, { x: b.left - s.left, y: b.top - s.top });
+      }
 
       // ---------- observer HUD ----------
       let picked = '', followOn = false, endAt = null, ended = false, lastInfo = 0;
       const nameOf = team => { const p = b.players.find(x => x.team === team); return p ? p.name : 'Team ' + team; };
-      const craftSel = h('select', { 'aria-label': 'Inspect craft', onchange: e => (bf ? bf.select(e.target.value) : choose(e.target.value)) },
+      const craftSel = h('select', { 'aria-label': 'Inspect craft', onchange: e => pick(e.target.value) },
         h('option', { value: '' }, 'Choose a craft'), world.crafts.map(c => h('option', { value: c.id }, c.id + ' ' + hullName(c) + ', ' + nameOf(c.team))));
       const followBtn = h('button', { type: 'button', class: 'btn btn-sm', 'aria-pressed': 'false', onclick: () => setFollow(!followOn) }, 'Follow');
       const info = h('div', { class: 'obs-info' }, 'Click a craft or choose one.');
@@ -412,6 +422,14 @@
         lastInfo = 0; inspect();
         announce(r.ok ? picked + ': order cancelled.' : 'Not cancelled: ' + r.reason + '.');
       }
+      /** Debug: a hangar's list, from its popup. `other`: the entry whose place the craft takes; null removes it. */
+      function editList(hangarId, craftId, other) {
+        const bay = world.byId.get(picked).hangars.find(x => x.id === hangarId);
+        const r = other === null ? STS.sim.hangarRemove(world, picked, hangarId, craftId)
+          : STS.sim.hangarMove(world, picked, hangarId, craftId, bay.targets.indexOf(other));
+        lastInfo = 0; inspect();
+        announce(r.ok ? picked + ': ' + craftId + (other === null ? ' removed from the list.' : ' moved in the list.') : 'Not changed: ' + r.reason + '.');
+      }
       function syncRole() {
         const menu = STS.mind.roleMenu(world, world.byId.get(picked), debug);
         roleBox.hidden = !menu;
@@ -432,7 +450,7 @@
       const log = h('ol', { class: 'obs-log', tabindex: '0', 'aria-label': 'Combat log, newest first' });
       // a marker chosen by its label; the chosen craft stays chosen, so its markers stay on the map
       let markerId = '';
-      const markerBox = h('div', { class: 'obs-info', role: 'group', 'aria-label': 'Chosen marker' });
+      const markerBox = h('div', { class: 'obs-info', role: 'group', 'aria-label': 'Chosen marker', tabindex: '-1' });
       markerBox.hidden = true;
       // The panel: what is chosen stays above two tabs, Decision (the craft) and Log (the whole battle). Each keeps its own scroll position.
       const PHONE_TABS = ['vitals', 'weapons', 'build'];            // on a small screen only: the console's views move into them
@@ -475,11 +493,13 @@
       // so the camera's zoom never changes with it.
       const dockTitle = h('h2', null, 'Craft console');
       const vitalsView = STS.ui.createCraftConsole();
-      const summaryView = STS.ui.createCraftSummary();
-      const buildView = STS.ui.createComponentGrid();
-      const weaponView = STS.ui.createWeaponPanel({ debug, cancel: cancelOrder,
+      const summaryView = STS.ui.createCraftSummary({ chosen: () => markerId,
+        choose: id => { chooseMarker(id); lastInfo = 0; markerBox.focus(); } });
+      const buildView = STS.ui.createComponentGrid({ teamName: nameOf, edit: debug ? editList : null, open: openCarried });
+      const weaponView = STS.ui.createWeaponPanel({ debug, cancel: cancelOrder, teamName: nameOf, edit: debug ? editList : null, open: openCarried,
         highlight: pair => { if (overlays) overlays.highlight(pair); } });
       const dockBody = h('div', { class: 'dock-body', id: 'dock-body' }, vitalsView.el, weaponView.el, buildView.el);
+      const aboardView = STS.ui.createAboardBar({ open: openCarried, power: openPower });
       STS.ui.linkParts(dockBody);                           // a weapon's tile and its row light up together
       const dockShow = h('input', { type: 'checkbox', checked: true, 'aria-controls': 'dock-body', onchange: () => { syncDock(); lastInfo = 0; inspect(); } });
       const dock = h('section', { class: 'dock', 'aria-label': 'Craft console' }, h('div', { class: 'dock-head' }, dockTitle, h('label', { class: 'chk' }, dockShow, 'Display')), summaryView.el, dockBody);
@@ -496,8 +516,8 @@
       syncDock();
       // the fleet roster over the left side of the map; a row chooses its craft the same way the dropdown does
       const rosterView = STS.ui.createRoster({ crafts: world.crafts, teamName: nameOf, hullName,
-        select: id => { if (bf) bf.select(id); else choose(id); if (phone.matches) closeDrawer(); },
-        point: id => { if (overlays) overlays.point(id); } });
+        select: id => { pick(id); if (phone.matches) closeDrawer(); },
+        point: id => { if (overlays) overlays.point(id && anchorOf(id)); } });      // a craft aboard is where its carrier is
       /** On a small screen the roster is a drawer over the map: choosing a craft or Escape shuts it. */
       function closeDrawer() { rosterView.el.open = false; rosterView.el.querySelector('summary').focus({ preventScroll: true }); }
       rosterView.el.addEventListener('keydown', e => { if (e.key === 'Escape' && phone.matches && rosterView.el.open) { e.preventDefault(); e.stopPropagation(); closeDrawer(); } });
@@ -513,7 +533,7 @@
       function setFollow(on) {
         followOn = !!(on && picked && bf);
         followBtn.setAttribute('aria-pressed', String(followOn));
-        if (bf) { bf.follow(followOn ? picked : null); viewSel.value = bf.view; }
+        if (bf) { bf.follow(followOn ? anchorOf(picked) : null); viewSel.value = bf.view; }
       }
       function chooseMarker(id) {
         markerId = id; if (overlays) overlays.chooseMarker(id);
@@ -534,6 +554,30 @@
         if (m.onCraft) rows = [rows[0], rows[1], 'Members: ' + m.assignees.join(', ')];
         markerBox.replaceChildren(...rows.map(r => h('div', null, r)));
       }
+      // ---------- craft aboard ----------
+      // A craft in a hangar is not on the map: the map marks and follows the carrier around it, the console shows the craft itself.
+      let marked = '', marking = false;
+      const anchorOf = id => { const c = world.byId.get(id); return c && c.aboard ? STS.sim.combatView.carriers(world, c)[0] : id || ''; };
+      function mark(id) { marked = id; marking = true; bf.select(id || null); marking = false; }
+      /** The player chose a craft, on the map or aboard. */
+      function pick(id) { if (bf) mark(anchorOf(id)); choose(id); }
+      /** From a hangar's cargo or the path bar: what was pressed is gone afterwards, so focus goes one level up. */
+      function openCarried(id, byKey) {
+        pick(id);
+        const next = aboardView.up() || (byKey ? craftSel : bf && bf.canvas);
+        if (next) next.focus({ preventScroll: true });
+        announce('Console of ' + id + (world.byId.get(id).aboard ? ', aboard ' + world.byId.get(id).aboard.carrierId : '') + '.');
+      }
+      function syncAboard(c) {
+        aboardView.update(world, c, debug && !!c && !!c.aboard && !!STS.sim.selfMenu(world, c.id, debug));
+        for (const option of craftSel.options) {
+          const t = option.value && world.byId.get(option.value);
+          if (!t) continue;
+          const label = t.id + ' ' + hullName(t) + ', ' + nameOf(t.team) + (t.aboard && !t.removed ? ', aboard ' + t.aboard.carrierId : '');
+          if (option.textContent !== label) option.textContent = label;
+        }
+        if (bf && picked && anchorOf(picked) !== marked) { mark(anchorOf(picked)); if (followOn) setFollow(true); }    // taken in or released meanwhile
+      }
       function choose(id) {
         chooseMarker('');
         if ((id || '') !== picked) showPast(null);
@@ -544,8 +588,9 @@
       }
       function inspect() {
         const t = performance.now(); if (t - lastInfo < 200) return; lastInfo = t;
-        if (followOn && bf.stats().following !== picked) { followOn = false; followBtn.setAttribute('aria-pressed', 'false'); }
+        if (followOn && bf.stats().following !== marked) { followOn = false; followBtn.setAttribute('aria-pressed', 'false'); }
         const c = world.byId.get(picked);
+        syncAboard(c);
         syncRole();
         syncTasks();
         menu.update();
@@ -578,7 +623,7 @@
         const why = r.reason === 'stalemate' ? 'No surviving craft can fire.' : r.winner === null ? 'No craft survived.' : 'No enemy craft survived.';
         const watch = h('button', { type: 'button', class: 'btn', onclick: () => { over.hidden = true; pauseBtn.focus(); } }, 'Keep watching');
         over.replaceChildren(h('h2', { id: 'obs-end-title' }, title), h('p', null, why + ' Battle time ' + fmtTime(endAt - 3) + '.'),
-          h('ul', null, b.players.map(p => h('li', null, p.name + ': ' + world.alive(p.team).length + ' of ' + world.crafts.filter(c => c.team === p.team).length + ' craft left'))),
+          h('ul', null, b.players.map(p => h('li', null, p.name + ': ' + SIM.survivors(world).filter(c => c.team === p.team).length + ' of ' + world.crafts.concat(world.aboard).filter(c => c.team === p.team).length + ' craft left'))),
           h('a', { class: 'btn btn-primary', href: '#/menu' }, 'Back to menu'), h('button', { type: 'button', class: 'btn', onclick: restart }, 'Restart'), watch);
         over.hidden = false; watch.focus(); announce(title + '. ' + why);
       }
@@ -592,6 +637,7 @@
         el.classList.toggle('is-phone', small);
         el.classList.toggle('is-side', small && sideways.matches);
         if (small) views.forEach((view, i) => tabs[i].panel.append(view)); else dockBody.append(...views);
+        if (small) followBtn.after(aboardView.el); else dock.insertBefore(aboardView.el, dockBody);
         dock.hidden = small;
         for (const t of tabs) if (PHONE_TABS.includes(t.id)) t.btn.hidden = !small;
         tab = small ? 'vitals' : PHONE_TABS.includes(tab) ? 'decision' : tab; markTabs();
@@ -620,7 +666,7 @@
       syncControls();
       explain = STS.ui.createExplain(stage, () => {
         const c = world.byId.get(picked), trace = past || (c && c.mind ? c.mind.traces[c.mind.traces.length - 1] || null : null);
-        return { world, craftId: picked, trace, historical: !!past, on: !!(applied.evaluation && trace && (past || c.condition !== 'destroyed')) };
+        return { world, craftId: picked, trace, historical: !!past, on: !!(applied.evaluation && trace && !c.aboard && (past || c.condition !== 'destroyed')) };
       });
       stop = () => { unwatch(); STS.ui.tooltip.hide(); weaponView.dispose(); menu.close(); explain.dispose(); world = null; };
 
@@ -644,16 +690,24 @@
         if (!specs.has(c.id)) specs.set(c.id, c.hull === 'custom' ? STS.shipModel.fromBlocks(c.hullDef.model.blocks, c.hullDef.model.cls) : STS.shipModel.seededSpec(c.hull, hullSeeds.get(c.id)));
         return specs.get(c.id);
       };
-      const shipData = c => { const label = labelOf(world, c); labels.set(c.id, label); return { id: c.id, hull: c.hull, spec: specOf(c), team: c.team, trailColor: trailColours.get(c.id), x: c.x, y: c.y, heading: c.heading, speed: c.speed, state: c.jump ? 'jump' : c.condition, engines: c.systems.engines, removed: c.removed, shield: STS.sim.combatView.shieldLook(world, c), dangerZone: c.hullDef.dangerZone, label }; };
+      const shipData = c => { const label = labelOf(world, c); labels.set(c.id, label); return { id: c.id, hull: c.hull, spec: specOf(c), team: c.team, trailColor: trailColours.get(c.id), x: c.x, y: c.y, heading: c.heading, speed: c.speed, state: c.jump ? 'jump' : c.condition, engines: c.systems.engines, removed: c.removed, aboard: false, shield: STS.sim.combatView.shieldLook(world, c), dangerZone: c.hullDef.dangerZone, label }; };
       function sync(full) {
         const a = clock.alpha();
+        for (const c of world.aboard) {                      // in a hangar: not on the map until it is released
+          // consumed by its reactor, it is where its carrier was: the effects draw it there as the ball
+          const ball = !!(c.bloom && c.bloom.consumed), key = ball ? 'ball' : 'aboard';
+          if (drawn.get(c.id) === key) continue;
+          drawn.set(c.id, key);
+          const at = ball ? { x: c.x, y: c.y, heading: world.byId.get(SIM.combatView.carriers(world, c)[0]).heading, speed: 0, engines: false } : null;
+          bf.updateShip(c.id, Object.assign({ removed: true, aboard: true, shield: null }, at));
+        }
         for (const c of world.crafts) {
           const x = c.prevX + (c.x - c.prevX) * a, y = c.prevY + (c.y - c.prevY) * a, label = labelOf(world, c), key = x + ',' + y + ',' + c.heading + ',' + c.condition + ',' + c.harm + ',' + c.removed + ',' + (c.jump ? c.jump.phase : '') + ',' + (c.shield ? (c.systems.shield ? 1 : 0) + ':' + Math.round(c.shield.integrity * 4) : '') + ',' + label;
           const held = !full && bf.fx.holding(c.id);       // hit logically, but the shot has not been seen arriving
           if (!full && !held && drawn.get(c.id) === key) continue;
           drawn.set(c.id, held ? '' : key);
-          if (held) { bf.updateShip(c.id, { x, y, heading: c.heading, speed: c.speed }); continue; }
-          const patch = { x, y, heading: c.heading, speed: c.speed, state: c.jump ? 'jump' : c.condition, engines: c.systems.engines, removed: c.removed, shield: STS.sim.combatView.shieldLook(world, c) };
+          if (held) { bf.updateShip(c.id, { x, y, heading: c.heading, speed: c.speed, removed: c.removed, aboard: false }); continue; }
+          const patch = { x, y, heading: c.heading, speed: c.speed, state: c.jump ? 'jump' : c.condition, engines: c.systems.engines, removed: c.removed, aboard: false, shield: STS.sim.combatView.shieldLook(world, c) };
           if (labels.get(c.id) !== label) { labels.set(c.id, label); patch.label = label; }
           bf.updateShip(c.id, patch);
         }
@@ -711,6 +765,7 @@
         world = SIM.createWorld(b, seedValue, { autonomy: true });       // same seed, same start
         if (reseeded === true) { trailColours = trailsFor(); hullSeeds = hullSeedsFor(); specs.clear(); }
         clock.reset(); drawn.clear(); labels.clear(); shownSecond = -1;
+        lastPair = null;
         bf.restoreRocks(); bf.fx.reset();
         bf.setShips(world.crafts.map(shipData));
         world.events.drain();
@@ -722,18 +777,21 @@
       let lastPair = null;                           // the latest shooter/target pair, framed by the engagement view
       const gfx = STS.ui.graphicsNotice(stage, 'The graphics were interrupted by the browser. The battle is paused and continues when they return; if it does not, reload the page.');
       bf = STS.view.createBattlefield(stage, {
-        getPair: () => lastPair,
-        onSelect: s => choose(s ? s.id : ''),           // a click on empty space (or Escape) deselects
-        onContext: at => { const on = at.id || at.ground; if (on && picked) { explain.release(); menu.open(picked, on, at); } },
+        getPair: () => lastPair && !world.byId.get(lastPair.shooter).aboard && !world.byId.get(lastPair.target).aboard ? lastPair : null,
+        onSelect: s => { if (marking) return; marked = s ? s.id : ''; choose(marked); },   // a click on empty space (or Escape) deselects
+        onContext: at => {
+          const on = at.id || at.ground;
+          if (on && picked && !world.byId.get(picked).aboard) { explain.release(); menuFrom = null; menu.open(picked, on, at); }      // aboard: the Power button
+        },
         onClick(at, touch) {
           if (explain.click(at, touch)) return true;
-          const id = !bf.pick(at.x, at.y, touch ? 26 : 18) && overlays.markerAt(at.x, at.y, touch);    // a craft wins over a label
+          const id = !bf.pick(at.x, at.y, touch ? 26 : 18, true) && overlays.markerAt(at.x, at.y, touch);    // a craft wins over a label, a label over a wreck
           chooseMarker(id || '');
           return !!id;
         },
         onFrame() { frame(); bf.setFxTime(world.time - world.dt * (1 - clock.alpha())); },
         onDrawn() { if (world) showCamera();
-          if (explain && world) { overlays.draw(world, picked, applied.overlays, applied.evaluation, explain.marks(), past, STS.settings.get('markers'), STS.settings.get('targetArrows') ? STS.settings.get('targetArrowOpacity') : 0, STS.settings.get('statusText'), tacticalOn());
+          if (explain && world) { overlays.pointMarker(summaryView.pointed()); overlays.draw(world, picked && !world.byId.get(picked).aboard ? picked : '', applied.overlays, applied.evaluation, explain.marks(), past, STS.settings.get('markers'), STS.settings.get('targetArrows') ? STS.settings.get('targetArrowOpacity') : 0, STS.settings.get('statusText'), tacticalOn());
           explain.update(); } },
         onContextLost: gfx.lost, onContextRestored() { gfx.restored(); announce('The graphics are back. The battle continues.'); },
         onQuality(q) { announce('Graphics quality lowered to ' + q.name.toLowerCase() + ' to keep the battle smooth.'); },

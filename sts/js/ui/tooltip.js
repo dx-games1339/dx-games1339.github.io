@@ -1,11 +1,18 @@
 /* The shared tooltip: one element on <body>, so one tooltip is open at a time.
    Mouse or pen over a trigger, or focus on it, opens it; a click, tap, Enter or Space pins it (again: closes it); Escape closes it;
    a press elsewhere or focus moving on closes a pinned one. It stays while the pointer is over it (unless passThrough), and it stays inside the window,
-   above the trigger or under it. It holds text to read, nothing to press.
+   above the trigger or under it. It holds text to read, nothing to press, unless opts.interactive.
+
+   An interactive tooltip can hold buttons. It is a dialog (not modal) with a Close button. Hover keeps it open as above; a click, tap,
+   Enter or Space on the trigger, or a press inside it, freezes it. Enter and Space also move focus into it; Tab enters a frozen one from
+   its trigger and leaves it again. Escape and Close give focus back to the trigger. refresh() keeps focus on the control with the same
+   data-key, and the scroll position; a node the content
+   function returns again is not taken out of the page.
 
    STS.ui.tooltip.attach(trigger, content, opts) -> detach()   opts.beside: to the side of the trigger when there is room
                                                            opts.passThrough: until pinned the pointer goes through it, for a tooltip
                                                            that lies over other triggers; it closes when the pointer leaves the trigger
+                                                           opts.interactive: see above (not with passThrough or action)
                                                            opts.action: pressing the trigger does something of its own, so it closes the tooltip instead of pinning it
                                                            trigger must be focusable (use a button); content: text, a node, or a function
                                                            returning either, called each time the tooltip opens
@@ -22,6 +29,10 @@
   const contents = new WeakMap();                  // trigger -> content
   const sideways = new WeakSet();                  // triggers whose tooltip goes beside them
   const passing = new WeakSet();                   // triggers whose tooltip lets the pointer through
+  const active = new WeakSet();                    // triggers with an interactive tooltip
+  const CONTROLS = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  const shut = h('button', { type: 'button', class: 'tip-close', 'aria-label': 'Close', onclick: () => dismiss() }, '\u00d7');
+  let returning = false;                           // focus is being given back to a trigger: that must not open it again
   let trigger = null, pinned = false, over = false, openTimer = 0, closeTimer = 0, frame = 0, placed = '';
   const gate = STS.createFrameGate();
 
@@ -74,7 +85,29 @@
   }
   function fill() {
     const c = contents.get(trigger), x = typeof c === 'function' ? c() : c;
-    tip.replaceChildren(...[].concat(x));
+    if (!active.has(trigger)) { tip.replaceChildren(...[].concat(x)); return; }
+    const focused = tip.contains(document.activeElement) ? document.activeElement : null, key = focused && focused.dataset.key, top = tip.scrollTop;
+    // a node that is handed over again stays where it is, so that the pointer and focus in it are not disturbed
+    const next = [shut, ...[].concat(x)].map(n => typeof n === 'string' ? document.createTextNode(n) : n);
+    for (const node of [...tip.childNodes]) if (!next.includes(node)) node.remove();
+    next.forEach((node, i) => { if (tip.childNodes[i] !== node) tip.insertBefore(node, tip.childNodes[i] || null); });
+    tip.scrollTop = top;
+    if (focused && document.activeElement !== focused) ((key && tip.querySelector('[data-key="' + CSS.escape(key) + '"]')) || shut).focus({ preventScroll: true });
+    const title = tip.querySelector('b');
+    tip.setAttribute('aria-label', title ? title.textContent : 'Details');
+  }
+  const controls = () => [...tip.querySelectorAll(CONTROLS)];
+  const focusIn = () => (controls().find(x => x !== shut) || shut).focus({ preventScroll: true });
+  function giveBack(el) {
+    returning = true;
+    el.focus({ preventScroll: true });
+    returning = false;
+  }
+  /** Closed by the player from inside (Close, Escape): focus that was in it goes back to the trigger. */
+  function dismiss() {
+    const el = trigger, inside = tip.contains(document.activeElement);
+    hide();
+    if (el && inside && el.isConnected) giveBack(el);
   }
 
   function describe(el, on) {
@@ -90,18 +123,21 @@
     if (!visible(el)) return;
     trigger = el;
     tip.classList.toggle('tip-pass', passing.has(el));
+    tip.classList.toggle('tip-active', active.has(el));
+    tip.setAttribute('role', active.has(el) ? 'dialog' : 'tooltip');
+    tip.removeAttribute('aria-label');
     if (!tip.isConnected) document.body.append(tip);
     fill();
     tip.hidden = false;
     tip.scrollTop = 0;
-    describe(el, true);
+    if (active.has(el)) el.setAttribute('aria-expanded', 'true'); else describe(el, true);
     placed = stamp(); place();
     gate.reset(); frame = requestAnimationFrame(follow);
   }
   function hide() {
     clearTimers();
     cancelAnimationFrame(frame);
-    if (trigger) describe(trigger, false);
+    if (trigger && active.has(trigger)) trigger.setAttribute('aria-expanded', 'false'); else if (trigger) describe(trigger, false);
     trigger = null; pinned = over = false;
     tip.hidden = true; tip.classList.remove('tip-pinned');
   }
@@ -109,13 +145,14 @@
   /** Closes after a moment, unless pinned, under the pointer, or opened for a trigger that has the keyboard. */
   function closeSoon() {
     clearTimers();
-    closeTimer = setTimeout(() => { if (!pinned && !over && trigger && !trigger.matches(':focus-visible')) hide(); }, CLOSE_MS);
+    closeTimer = setTimeout(() => { if (!pinned && !over && trigger && !trigger.matches(':focus-visible') && !tip.contains(document.activeElement)) hide(); }, CLOSE_MS);
   }
 
   function attach(el, content, opts) {
     contents.set(el, content);
     if (opts && opts.beside) sideways.add(el);
     if (opts && opts.passThrough) passing.add(el);
+    if (opts && opts.interactive) { active.add(el); el.setAttribute('aria-haspopup', 'dialog'); el.setAttribute('aria-expanded', 'false'); }
     const on = {
       pointerenter(e) {
         if (e.pointerType === 'touch') return;
@@ -128,40 +165,65 @@
         over = false;
         closeSoon();
       },
-      focus() { show(el); },
+      focus() { if (!returning) show(el); },
       blur(e) {
         if (trigger !== el) return;
         const next = e.relatedTarget;
         if (next && !tip.contains(next)) hide();                    // focus moved on (Tab)
         else if (!next && !pinned && !over) closeSoon();
       },
-      click() {
+      click(e) {
         if (opts && opts.action) { hide(); return; }
         if (trigger === el && pinned) { hide(); return; }
         show(el);
-        if (trigger === el) pin(true);
+        if (trigger !== el) return;
+        pin(true);
+        if (active.has(el) && e.detail === 0) focusIn();                // pressed by key
+      },
+      keydown(e) {
+        if (!active.has(el) || e.target !== el) return;                 // a button inside the trigger keeps its own keys
+        if (e.key === 'Tab' && !e.shiftKey && trigger === el && pinned) { e.preventDefault(); controls()[0].focus(); }
+        else if ((e.key === 'Enter' || e.key === ' ') && el.tagName !== 'BUTTON') { e.preventDefault(); el.click(); }
       }
     };
     for (const [type, fn] of Object.entries(on)) el.addEventListener(type, fn);
     return () => {
       if (trigger === el) hide(); else clearTimeout(openTimer);
       contents.delete(el);
+      if (active.delete(el)) { el.removeAttribute('aria-haspopup'); el.removeAttribute('aria-expanded'); }
       for (const [type, fn] of Object.entries(on)) el.removeEventListener(type, fn);
     };
   }
 
   tip.addEventListener('pointerenter', e => { if (e.pointerType !== 'touch') { over = true; clearTimers(); } });
   tip.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') { over = false; closeSoon(); } });
+  const interactive = () => !!trigger && active.has(trigger);
+  tip.addEventListener('pointerdown', () => { if (interactive()) pin(true); });
+  tip.addEventListener('focusout', e => {
+    const next = e.relatedTarget;
+    if (interactive() && next && next !== trigger && !tip.contains(next)) hide();
+  });
+  tip.addEventListener('keydown', e => {
+    if (e.key !== 'Tab' || !interactive()) return;
+    const list = controls(), at = list.indexOf(document.activeElement);
+    // the tooltip lies at the end of the page, so leaving it goes by way of its trigger; forwards, the browser then moves on from there
+    if (e.shiftKey && at === 0) { e.preventDefault(); giveBack(trigger); }
+    else if (!e.shiftKey && at === list.length - 1) giveBack(trigger);
+  });
   // on window and capturing: ahead of the screen's own Escape handlers, so that one press closes the tooltip and nothing else
   window.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     clearTimeout(openTimer);
     if (!trigger) return;
     e.preventDefault(); e.stopPropagation();
-    hide();
+    dismiss();
   }, true);
   window.addEventListener('pointerdown', e => { if (trigger && !tip.contains(e.target) && !trigger.contains(e.target)) hide(); }, true);
   window.addEventListener('hashchange', hide);
 
-  STS.ui.tooltip = { attach, hide, pinnedOn: el => pinned && trigger === el, refresh(el) { if (trigger && trigger === el) { fill(); place(); } } };
+  STS.ui.tooltip = { attach, hide, pinnedOn: el => pinned && trigger === el, refresh(el) {
+    if (!trigger || trigger !== el) return;
+    const top = tip.scrollTop;                                     // place() lifts the height limit for a moment
+    fill(); place(); tip.scrollTop = top;
+  } };
 })();

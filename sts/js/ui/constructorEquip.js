@@ -10,7 +10,7 @@
     const e = STS.rules.energyStats(hull, equipment), shield = STS.rules.stackShields(parts.filter(p => p.type === 'shield')).max;
     return {
       hull: num(hull.integrity), shield: num(shield), capacity: num(e.energyMax), generation: num(e.generation) + '/s',
-      still: num(e.upkeepStill) + '/s', moving: num(e.upkeepMoving) + '/s', cost: parts.reduce((sum, p) => sum + p.cost, hull.cost)
+      still: num(e.upkeepStill) + '/s', moving: num(e.upkeepMoving) + '/s', working: e.workingUse ? '+' + num(e.workingUse) + '/s' : null, cost: parts.reduce((sum, p) => sum + p.cost, hull.cost)
     };
   };
 
@@ -79,7 +79,7 @@
       const f = STS.ui.shipFigures(eq.hull, eq.equipment);
       stats.replaceChildren(...[row('Hull', f.hull), row('Shield', f.shield), h('dt', { class: 'equip-group' }, 'Energy'),
         h('div', { class: 'equip-sub' }, row('Capacity', f.capacity), row('Generation', f.generation),
-          h('dt', { class: 'equip-group' }, 'Upkeep'), h('div', { class: 'equip-sub' }, row('Still', f.still), row('Moving', f.moving))),
+          h('dt', { class: 'equip-group' }, 'Upkeep'), h('div', { class: 'equip-sub' }, row('Still', f.still), row('Moving', f.moving), f.working ? row('Hangars working', f.working) : [])),
         row('Total cost', String(f.cost))].flat());
       role.replaceChildren(...STS.fleet.readyRoles().map(r => h('option', { value: r.id }, r.name)));
       role.value = eq.config.role;

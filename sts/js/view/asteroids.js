@@ -1,6 +1,7 @@
-/* Asteroid fields, made of cuboid rock and ice asteroids in four size classes, own sun light, edge light and halos (Settings), heat / halo / scorch on rock hits (ice disintegrates),
-   ships shoving rocks away (rubber band home), blast impulse, bloom disintegration. What a shot does to a rock is the projectile's asteroidImpact setting:
-   nothing, contact and exit, disintegrate, or fragmentation into hot tumbling rocks that trail ribbons. A Force Wave at launch pushes rocks away. Visual only; rules are in sim/environment.js. Numbers: catalog view.asteroids.
+/* Asteroid fields, made of cuboid rock and ice asteroids in four size classes, own sun light, edge light and halos (Settings), heat / halo / scorch on rock hits,
+   ships shoving rocks away (rubber band home), blast impulse, bloom disintegration. What a shot does to a rock asteroid is the projectile's asteroidImpact setting:
+   nothing, contact and exit, disintegrate, or fragmentation into hot tumbling rocks that trail ribbons. Ice asteroids ignore that setting: every hit breaks them
+   into ice pieces by the weapon's impact, with white-cyan trails and white halos, which fade out and are removed. A Force Wave at launch pushes rocks away. Visual only; rules are in sim/environment.js. Numbers: catalog view.asteroids.
    World axes: x = map x, y = height, z = -map y. */
 (function (root) {
   'use strict';
@@ -11,7 +12,7 @@
 
   function createAsteroids(ctx) {
     const T = ctx.T, V3 = T.Vector3, A = STS.data.view.asteroids, HOVER = ctx.hover, fx = ctx.fx, ships = ctx.ships, group = ctx.group;
-    const PUSH = A.push, BL = A.blast, HT = A.heat, ICE = A.ice, FR = A.fragments;
+    const PUSH = A.push, BL = A.blast, HT = A.heat, ICE = A.ice, FR = A.fragments, IB = A.iceBreak;
     const M = STS.view.fxMath, D = STS.data.view.destruction;
     const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
     const rand = (a, b) => a + Math.random() * (b - a);
@@ -263,29 +264,32 @@
     }
 
     // ---- fragmentation: a rock breaks into a few new ones, white-hot, that fly off trailing ribbons, stop and cool to the usual rock
-    const HOT = new T.Color(0xfff2dc), EMBER = new T.Color(0xff3a08), _wc = new T.Color(), _tc = new T.Color(), SPIN = new T.Quaternion();
+    const HOT = new T.Color(0xfff2dc), EMBER = new T.Color(0xff3a08), ICE_HOT = new T.Color(IB.hot), ICE_TAIL = new T.Color(IB.tail), WHITE = new T.Color(0xffffff), _wc = new T.Color(), _tc = new T.Color(), SPIN = new T.Quaternion();
     const classOf = size => A.classes.reduce((key, c) => (size >= c.min ? c.key : key), A.classes[0].key);
     function dropFragmentFx(it) {
       const rb = fx && fx.ribbons;
-      if (it.halo) { group.remove(it.halo); it.halo.material.dispose(); it.halo = null; }
+      for (const key of ['halo', 'white']) if (it[key]) { group.remove(it[key]); it[key].material.dispose(); it[key] = null; }
       if (it.rb && rb) rb.remove(it.rb);
       it.rb = null; it.a.frag = null;
     }
-    /** Break rock a: hit by the shot s flying along s.dir with the settings of projectile P. */
+    /** Break rock a: hit by the shot s flying along s.dir. A rock asteroid by the settings of projectile P, an ice one by s.impact (P is not read). */
     function shatter(a, s, P) {
-      const f = a.f, n = FR.min + Math.floor(Math.random() * (FR.max - FR.min + 1));
+      const f = a.f, I = a.ice ? M.iceBreak(IB, s.impact || 0, Math.random()) : null;
+      const n = I ? I.count : FR.min + Math.floor(Math.random() * (FR.max - FR.min + 1));
       const weights = Array.from({ length: n }, () => rand(1 - FR.sizeRand, 1 + FR.sizeRand)), sum = weights.reduce((t, w) => t + w, 0);
-      const volume = a.dims.x * a.dims.y * a.dims.z * FR.volume;
+      const volume = a.dims.x * a.dims.y * a.dims.z * (I ? I.volume : FR.volume);
       const centre = new V3(a.x + a.ox, a.y + a.oy, a.z + a.oz);
-      const axis = s.dir.clone().normalize(); if (P.fragToward === 'back') axis.negate();
+      const axis = s.dir.clone().normalize(); if (!I && P.fragToward === 'back') axis.negate();
       const side = new V3().crossVectors(axis, Math.abs(axis.y) < 0.9 ? new V3(0, 1, 0) : new V3(1, 0, 0)).normalize(), up = new V3().crossVectors(side, axis);
       a.gone = true; hide(a);
 
       const own = { uHeatC: { value: new T.Color() } };
       const mat = patch(new T.MeshStandardMaterial().copy(a.mesh.material), true, !a.ice, own);
+      mat.transparent = false; mat.opacity = 1;                     // a may be a piece that was fading
       const geo = a.ice ? iceGeo() : new T.BoxGeometry(1, 1, 1);
       geo.setAttribute('aHeat', new T.InstancedBufferAttribute(new Float32Array(n).fill(1), 1).setUsage(T.DynamicDrawUsage));
       const mesh = new T.InstancedMesh(geo, mat, n); mesh.instanceMatrix.setUsage(T.DynamicDrawUsage); mesh.frustumCulled = false;
+      const sure = I ? -1 : Math.floor(Math.random() * n);             // this one is aberrant whatever the chance says
       const items = weights.map((w, i) => {
         const dims = new V3(rand(0.7, 1.3), rand(0.7, 1.3), rand(0.7, 1.3));
         dims.multiplyScalar(Math.cbrt(volume * w / sum / (dims.x * dims.y * dims.z)));
@@ -295,62 +299,100 @@
           dims, q, qi: q.clone().invert(), rc: (dims.x + dims.y + dims.z) / 6 * 1.15, rb: dims.length() / 2, col: Math.random(), gone: false, halo: null, f, mesh, born: s.id };
         f.rocks.push(c); f.maxRb = Math.max(f.maxRb, c.rb); setInst(c); mesh.setColorAt(i, rockColor(c));
         // somewhere between the flight line and the fragment angle, all round it
-        const off = Math.random() * P.fragAngle * Math.PI / 180, turn = Math.random() * 6.2832;
+        // (ice: anywhere within the cone of the weapon's impact)
+        const wild = !I && (i === sure || Math.random() * 100 < P.fragAberrant);
+        const off = (I ? Math.random() * I.cone : wild ? P.fragTight + Math.random() * Math.max(0, P.fragAngle - P.fragTight) : Math.random() * P.fragTight) * Math.PI / 180, turn = Math.random() * 6.2832;
         const dir = axis.clone().multiplyScalar(Math.cos(off)).addScaledVector(side, Math.sin(off) * Math.cos(turn)).addScaledVector(up, Math.sin(off) * Math.sin(turn));
         const halo = new T.Sprite(new T.SpriteMaterial({ map: ctx.soft, transparent: true, blending: T.AdditiveBlending, depthWrite: false, opacity: 0 }));
         halo.renderOrder = 6; group.add(halo);
-        const it = { a: c, dir, v0: P.fragForce * (1 + P.fragRandom / 100 * rand(-1, 1)), axis: rndVec(), spin: rand(FR.spin[0], FR.spin[1]), halo,
+        const white = new T.Sprite(halo.material.clone()); white.material.color.set(0xffffff); white.renderOrder = 7; group.add(white);
+        const v0 = I ? I.force * (1 + IB.forceRand * rand(-1, 1)) : P.fragForce * (1 + P.fragRandom / 100 * rand(-1, 1)) * (1 + P.fragImpulse / 100 * rand(-1, 1));
+        const it = { a: c, dir, v0, axis: rndVec(), spin: rand(FR.spin[0], FR.spin[1]), halo, white, fade: 1,
           rb: fx && fx.ribbons ? fx.ribbons.make(TRAIL) : null, S: [], last: -1e9, hk: rand(0.8, 1.2) };
         c.frag = it;
         return it;
       });
       group.add(mesh); f.meshes.push(mesh); f.mats.push(mat);
-      if (haloOn && !a.ice) { const h = new T.InstancedMesh(haloGeo(), haloMat, n); h.instanceMatrix = mesh.instanceMatrix; h.frustumCulled = false; group.add(h); f.meshes.push(h); }
-      const burst = { f, geo, heat: own.uHeatC.value, items, t: 0 };
+      let surface = null;
+      if (haloOn && !a.ice) { const hm = haloMat.clone(); hm.uniforms = Object.assign({}, uniforms, { uHaloC: { value: uniforms.uHaloC.value.clone() } }); f.mats.push(hm); surface = hm.uniforms.uHaloC.value;
+        const h = new T.InstancedMesh(haloGeo(), hm, n); h.instanceMatrix = mesh.instanceMatrix; h.frustumCulled = false; group.add(h); f.meshes.push(h); }
+      const burst = { f, geo, mesh, mat, ice: a.ice, heat: own.uHeatC.value, items, surface, t: 0 };
       bursts.push(burst); stepBurst(burst, 0);
     }
-    const TRAIL = 80;                                              // points of one fragment's ribbon
+    const TRAIL = 200;                                             // points of one fragment's ribbon
     /** For the shader warm-up: break one rock and one ice rock, so their fragments' materials exist before a battle needs them. */
     function shatterSample() {
-      const P = { fragToward: 'target', fragAngle: 30, fragForce: 1, fragRandom: 0 };
+      const P = { fragToward: 'target', fragTight: 3, fragAngle: 30, fragAberrant: 30, fragForce: 1, fragRandom: 0, fragImpulse: 0 };
       for (const ice of [false, true]) for (const f of fields) { const a = f.rocks.find(r => !r.gone && r.ice === ice); if (a) { shatter(a, { id: 'warm', dir: new V3(1, 0, 0) }, P); break; } }
     }
-    /** false once the burst is cold: its rocks are then ordinary ones. */
+    const haloSize = it => Math.max(it.a.dims.x, it.a.dims.y, it.a.dims.z) * 1.8 * D.wreck.halo;    // radius of the coloured halo, about
+    /** Halos add up, so bunched ones are made more transparent: each fades by how much the others overlap it. */
+    function crowding() {
+      const all = bursts.flatMap(b => b.items).filter(it => !it.a.gone && it.halo && it.halo.material.opacity > 0);
+      for (const it of all) {
+        let n = 0; const p = it.a, r = haloSize(it);
+        for (const o of all) if (o !== it) n += Math.max(0, 1 - Math.hypot(p.x + p.ox - o.a.x - o.a.ox, p.y + p.oy - o.a.y - o.a.oy, p.z + p.oz - o.a.z - o.a.oz) / (r + haloSize(o)));
+        it.fade = 1 / (1 + n);
+      }
+      for (const b of bursts) if (b.surface) b.surface.copy(uniforms.uHaloC.value).multiplyScalar(b.items.reduce((t, it) => t + it.fade, 0) / b.items.length);
+    }
+    /** Take an ice burst's pieces out of the scene and out of their field. */
+    function removeBurst(b) {
+      const f = b.f;
+      for (const it of b.items) { it.a.gone = it.a.expired = true; hide(it.a); }
+      f.rocks = f.rocks.filter(a => a.mesh !== b.mesh);
+      f.meshes = f.meshes.filter(m => m !== b.mesh); group.remove(b.mesh); b.geo.dispose(); b.mesh.dispose();
+      f.mats = f.mats.filter(m => m !== b.mat); b.mat.dispose();
+    }
+    /** false when the burst is over. Rock: it is cold, its pieces are then ordinary rocks. Ice: its pieces have faded out and are removed. */
     function stepBurst(b, dt) {
       const WK = D.wreck, F = D.flyers, T0 = FR.stop, fade = F.trail, was = b.t;
       b.t += dt;
-      const left = Math.max(0, 1 - b.t / FR.cool), h = 1.4 * left * left, white = clamp((h - 0.35) / 0.9, 0, 1);
-      _wc.copy(EMBER).lerp(HOT, white);
-      b.heat.copy(_wc).multiplyScalar(WK.heat * h * 1.8);
+      // white-hot for FR.white seconds, then an ember that dims slowly at first and is out at FR.cool
+      const white = Math.max(0, 1 - b.t / FR.white), u = clamp((b.t - FR.white) / (FR.cool - FR.white), 0, 1), h = white > 0 ? 0.75 + 0.65 * white : 0.75 * (1 - u * u * u);
+      // a push that is spent in T0 seconds, and a drift that slows down evenly until FR.drift
+      const drift = t => { const d = Math.min(t, FR.drift); return FR.driftSpeed * (d - d * d / (2 * FR.drift)); };
+      const tail = b.ice ? ICE_TAIL : EMBER;
+      _wc.copy(tail).lerp(b.ice ? ICE_HOT : HOT, white);
+      b.heat.copy(_wc).multiplyScalar(b.ice ? IB.glow * h : WK.heat * h * 1.8);
       let trails = false;
       for (const it of b.items) {
         const a = it.a; if (a.gone) continue;
-        const moving = was < T0, P0 = new V3(a.x + a.ox, a.y + a.oy, a.z + a.oz);
+        const moving = was < FR.drift, P0 = new V3(a.x + a.ox, a.y + a.oy, a.z + a.oz);
         if (moving && dt > 0) {
-          const go = M.flyerDist(b.t, it.v0, T0) - M.flyerDist(was, it.v0, T0), slow = Math.max(0, 1 - b.t / T0);
+          const go = M.flyerDist(b.t, it.v0, T0) - M.flyerDist(was, it.v0, T0) + it.v0 * (drift(b.t) - drift(was)), slow = Math.max(0, 1 - b.t / T0);
           a.x += it.dir.x * go; a.y += it.dir.y * go; a.z += it.dir.z * go;
-          a.q.premultiply(SPIN.setFromAxisAngle(it.axis, it.spin * (0.15 + slow) * slow * dt * 3)); a.qi.copy(a.q).invert();
+          a.q.premultiply(SPIN.setFromAxisAngle(it.axis, it.spin * ((0.15 + slow) * slow * 3 + 0.2 * Math.max(0, 1 - b.t / FR.drift)) * dt)); a.qi.copy(a.q).invert();
           setInst(a);
           b.f.dispMax = Math.max(b.f.dispMax, Math.hypot(a.x + a.ox - b.f.x, a.z + a.oz - b.f.z) - b.f.r);
         }
         const p = P0.set(a.x + a.ox, a.y + a.oy, a.z + a.oz), big = Math.max(a.dims.x, a.dims.y, a.dims.z);
-        it.halo.position.copy(p); it.halo.material.color.copy(_wc); it.halo.material.opacity = Math.min(1, h * 0.9) * Math.min(1, WK.heat);
+        it.halo.position.copy(p); it.halo.material.color.copy(b.ice ? WHITE : _wc); it.halo.material.opacity = Math.min(1, h * 0.9) * Math.min(1, WK.heat) * it.fade * (b.ice ? IB.halo : 1);
+        it.white.position.copy(p); it.white.material.opacity = it.halo.material.opacity * 0.7 * white;
         it.halo.scale.setScalar(big * (2 + 1.6 * Math.min(1.4, h * it.hk)) * WK.halo);
+        it.white.scale.setScalar(big * 1.6);
         const r = it.rb; if (!r) continue;
-        const S = it.S, interval = fade / (TRAIL - 2);
+        const S = it.S, interval = Math.max(0.03, fade / 198);
         if (moving && b.t - it.last >= interval) { S.push({ p: p.clone(), t: b.t }); it.last = b.t; }
+        if (!moving && S.length && S[S.length - 1].t < FR.drift) S.push({ p: p.clone(), t: FR.drift });     // close the trail at the stop point
         while (S.length && (b.t - S[0].t > fade || S.length > TRAIL - 2)) S.shift();
-        const live = b.t < T0, count = S.length + (live ? 1 : 0);
+        const live = b.t < FR.drift, count = S.length + (live ? 1 : 0);
         if (count < 2) { r.geo.setDrawRange(0, 0); r.mesh.visible = false; if (!live && !S.length) { fx.ribbons.remove(r); it.rb = null; } continue; }
         trails = true; r.mesh.visible = true;
-        const width = 0.5 * F.trailWidth * clamp(big / 5, 0.5, 2) * fx.kappa(p, false);
+        const width = 0.5 * F.trailWidth * fx.kappa(p, false);
         for (let i = 0; i < count; i++) {
           const sm = i < S.length ? S[i] : null, at = sm ? sm.p : p, k = Math.min(1, (sm ? b.t - sm.t : 0) / fade);
           const prev = sm ? S[Math.max(0, i - 1)].p : S[S.length - 1].p, next = i + 1 < S.length ? S[i + 1].p : p;
-          _tc.copy(_wc).lerp(EMBER, k * 0.8);
-          fx.ribbons.vert(r, i, at, prev, next, width * (1 - 0.5 * k), _tc, 0.9 * Math.pow(1 - k, 1.5));
+          _tc.copy(_wc).lerp(tail, k * 0.8);
+          const tip = count > 1 ? Math.min(1, i / (count - 1) / 0.6) : 0;    // the far end, nearest the hit, is the most transparent
+          fx.ribbons.vert(r, i, at, prev, next, width * (1 - 0.5 * k), _tc, 0.9 * Math.pow(1 - k, 1.5) * tip * tip);
         }
         fx.ribbons.finish(r, count);
+      }
+      if (b.ice) {
+        if (b.t >= IB.gone) { removeBurst(b); return false; }
+        if (b.t > IB.fade) { b.mat.transparent = true; b.mat.opacity = (IB.gone - b.t) / (IB.gone - IB.fade); }
+        return true;
       }
       if (b.t < FR.cool || trails) return true;
       for (const it of b.items) { it.a.heat = 0; dropFragmentFx(it); }          // cold: the usual heat colour, for later hits
@@ -381,13 +423,15 @@
     }
     function impact(a, s, r, enter, leave, field) {      // all rocks of a field share one smoke limit
       const wp = s.wp, E = s.start.clone().addScaledVector(s.dir, Math.max(0, r.tIn)), X = s.start.clone().addScaledVector(s.dir, r.tOut);
+      if (a.ice) {                                                   // ice: always breaks up, whatever the projectile; no contact or exit effect
+        shatter(a, s); return;
+      }
       const shot = s.projectile, mode = (shot && shot.asteroidImpact) || 'contact';
       if (mode === 'none') return;                                   // the shot passes through: the rock does not notice
       if (mode === 'disintegrate') { a.gone = true; dissolve([a], enter ? E : X); return; }
-      if (mode === 'fragment') { shatter(a, s, shot); return; }
-      if (a.ice) {                                                   // ice: no contact effect at all, it disintegrates at the first hit
-        a.gone = true; dissolve([a], enter ? E : X);
-        return;
+      if (mode === 'fragment') {                                    // the contact effect, no exit, then the rock breaks
+        if (enter) fx.rockImpact(s.weapon, E, r.nIn, null, null, s.dir, true, false, field, shot);
+        shatter(a, s, shot); return;
       }
       if (enter) heat(a, HT.shot);                                    // every rock size: surface heating and halo
       if (enter && (a.cls === 'S' || a.cls === 'M')) {               // small and medium also: one yellow flash
@@ -547,6 +591,7 @@
     /** bloom: C is the centre of a Reactor Bloom, not the point a shot hit. */
     function dissolve(list, C, bloom) {
       for (const a of list) {
+        if (a.expired) continue;                   // an ice piece that faded out while this was waiting
         const mat = patch(new T.MeshStandardMaterial().copy(a.mesh.material), false, !a.ice);
         mat.color.copy(a.mesh.material.color).multiply(rockColor(a));
         const m = new T.Mesh(a.ice ? iceGeo() : new T.BoxGeometry(1, 1, 1), mat);
@@ -564,7 +609,7 @@
     }
 
     function source(id, x, y) { const s = ships.get(id); return { c: new V3(x, HOVER + (s ? s.cy : 0), -y), Rb: s ? s.Rb : 10 }; }
-    function addShot(s) { if (fields.length) shots.push({ id: s.id, start: s.start, dir: s.dir, len: s.len, t0: s.t0, flight: s.flight, done: 0, weapon: s.type, projectile: s.projectile || null, wp: STS.view.fxMath.weaponLook(s.type, s.projectile) }); }
+    function addShot(s) { if (fields.length) shots.push({ id: s.id, start: s.start, dir: s.dir, len: s.len, t0: s.t0, flight: s.flight, done: 0, weapon: s.type, impact: s.impact, projectile: s.projectile || null, wp: STS.view.fxMath.weaponLook(s.type, s.projectile) }); }
     const cancel = id => { shots = shots.filter(s => s.id !== id); };
     /** For the miss rays: count(d, L) = the rocks the ray from `start` (unit d, length L) crosses. Only rocks within the cone's reach are kept. */
     function counter(start, axis, far, spreadDeg) {
@@ -596,6 +641,7 @@
       }
       if (dt <= 0 || !fields.length) return;
       stamp++; push(dt); stepEmitters(dt);
+      crowding();
       bursts = bursts.filter(b => stepBurst(b, dt));
       for (const f of fields) { move(f, dt); stepHeat(f, dt); }
       for (const d of marks) { d.age += dt; d.hot.material.opacity = Math.max(0, 1 - d.age / d.time); placeMark(d); }

@@ -95,11 +95,13 @@
     return R().SLOT_ZONES.map(zone => ({ zone, used: used[zone], total: total[zone], free: Math.max(0, total[zone] - used[zone]) }));
   }
 
-  /** One line with a craft's energy budget, for the lobby. */
-  function energyText(craft) {
-    const e = R().energyStats(craft.hull, craft.equipment), n = x => String(Math.round(x * 100) / 100);
-    return 'Energy: capacity ' + n(e.energyMax) + ', generation ' + n(e.generation) + '/s, upkeep ' + n(e.upkeepStill) + '/s still, ' + n(e.upkeepMoving) + '/s moving.';
+  /** One line with an energy budget (rules.energyStats), for the lobby and the Constructor. */
+  function energyLine(e) {
+    const n = x => String(Math.round(x * 100) / 100);
+    return 'Energy: capacity ' + n(e.energyMax) + ', generation ' + n(e.generation) + '/s, upkeep ' + n(e.upkeepStill) + '/s still, ' + n(e.upkeepMoving) + '/s moving'
+      + (e.workingUse ? ', ' + n(e.workingUse) + '/s more while hangars work' : '') + '.';
   }
+  const energyText = craft => energyLine(R().energyStats(craft.hull, craft.equipment));
 
   function canAddEquipment(crafts, craftId, equipId, budget) {
     const i = findIndex(crafts, craftId);
@@ -108,6 +110,8 @@
     const craft = crafts[i], e = D().equipment[equipId];
     if (!R().placeSlots(craft.hull, craft.equipment.concat([equipId])).fits) {
       const [out, inside] = slotCounts(craft), n = e.slots + (e.slots > 1 ? ' slots' : ' slot');
+      if (e.zone === 'split') return { ok: false, reason: e.name + ' needs ' + e.split.exterior + ' exterior and ' + e.split.interior + ' interior slots: '
+        + out.free + ' exterior and ' + inside.free + ' interior free.' };
       return { ok: false, reason: e.zone === 'any' ? e.name + ' needs ' + n + ' of one kind: ' + out.free + ' exterior and ' + inside.free + ' interior free.'
         : e.name + ' needs ' + e.slots + ' interior slot' + (e.slots > 1 ? 's' : '') + ', ' + inside.free + ' free.' };
     }
@@ -317,7 +321,7 @@
     return Object.assign({}, lobby, { stage: 'build', active: lobby.active + 1, selected: null });
   }
 
-  STS.fleet = { readConfig, roleView, setRoleConst, resetRole, applyRoleConst, exportRoleConst, importRoleConst, readyRoles, roleName, copyConfig, setConfigAll, roleWarnings, energyText,
+  STS.fleet = { readConfig, roleView, setRoleConst, resetRole, applyRoleConst, exportRoleConst, importRoleConst, readyRoles, roleName, copyConfig, setConfigAll, roleWarnings, energyText, energyLine,
     defaultConfig, valueOf, craftValuesOf, craftNumber, fleetCost, fleetState,
     canBuyHull, buyHull, sellCraft, cloneCraft, moveCraft,
     slotCounts, canAddEquipment, addEquipment, removeEquipment,

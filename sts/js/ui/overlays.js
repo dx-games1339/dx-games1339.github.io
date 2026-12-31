@@ -27,7 +27,7 @@
       beside(): { width, height } of what lies over the top left corner of the stage (the fleet roster).
       bf: the renderer (screenOf, teamColor, getShip). Returns { draw(world, pickedId, on, evaluation, marks, past), hit(x, y, touch, forClick), dispose() }.
       marks: map positions [x, y] to ring. hit gives the 'task|item' key of the map object there, or null. */
-  const TEAM_LINE = 'rgba(255, 255, 255, 0.67)', TEAM_LABEL_DROP = 30;
+  const TEAM_LINE = '#ffffff', TEAM_LABEL_DROP = 30;
   STS.ui.createOverlays = function (stage, bf, { covered = () => 0, coveredRight = () => 0, beside = () => ({ width: 0, height: 0 }) } = {}) {
     const M = STS.view.fxMath, canvas = STS.ui.h('canvas', { class: 'bf-overlay', 'aria-hidden': 'true' }), g = canvas.getContext('2d');
     stage.append(canvas);
@@ -36,7 +36,7 @@
     link.setAttribute('class', 'bf-link'); link.setAttribute('aria-hidden', 'true'); link.append(linkLine); link.style.display = 'none';
     stage.parentElement.append(link);
     let w = 0, ht = 0, spots = [];              // what can be pointed at, rebuilt with every drawing
-    let markerSpots = [], chosenMarker = '';    // marker labels, which can be clicked; the chosen marker
+    let markerSpots = [], chosenMarker = '', pointedMarker = '';    // marker labels, which can be clicked; the chosen marker
     function fit() {
       const ratio = window.devicePixelRatio || 1;
       w = stage.clientWidth; ht = stage.clientHeight;
@@ -47,6 +47,7 @@
       spots = []; markerSpots = [];
     }
     /** The id of the marker whose label is at a screen point, or ''. */
+    const lit = id => id === chosenMarker || id === pointedMarker;
     function markerAt(x, y, touch) {
       const pad = touch ? 12 : 3;
       const s = markerSpots.find(s => x >= s.x0 - pad && x <= s.x1 + pad && y >= s.y0 - pad && y <= s.y1 + pad);
@@ -77,8 +78,12 @@
     /** A destroyed or consumed craft carries nothing on the map. */
     const stripped = id => !!(bf.drawn(id) || {}).stripped;
     const project = points => points.map(p => bf.screenOf(p.x, p.y));
-    function stroke(points, colour, width, dash) {
-      g.strokeStyle = colour; g.lineWidth = width; g.setLineDash(dash || []);
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+    /** pulse: a dynamic-opacity line; with reduced motion it holds the middle opacity. */
+    function stroke(points, colour, width, pulse) {
+      g.save();
+      if (pulse) g.globalAlpha = M.linePulse(still.matches ? M.LINE_PULSE.period / 4 : performance.now());
+      g.strokeStyle = colour; g.lineWidth = width; g.setLineDash([]);
       g.beginPath();
       let pen = false;
       for (const p of points) {
@@ -87,6 +92,7 @@
         pen = true;
       }
       g.stroke();
+      g.restore();
     }
     function ring(p, radius, colour, width) {
       g.strokeStyle = colour; g.lineWidth = width; g.setLineDash([]);
@@ -169,7 +175,7 @@
     /** The end of the highlighted group's line; null without a living target. */
     function markEnd(world) {
       const from = world.byId.get(marked.from), to = world.byId.get(marked.to);
-      return !from || !to || to.removed || to.condition === 'destroyed' ? null : towardsCraft(from, to);
+      return !from || !to || from.aboard || to.aboard || to.removed || to.condition === 'destroyed' ? null : towardsCraft(from, to);
     }
     let pointed = null;                          // the craft whose roster row is pointed at
     function drawPointed(world) {
@@ -192,7 +198,7 @@
     /** The last decision of the chosen craft, at the positions it was made with. */
     function drawEvaluation(view, craftNow) {
       const screen = pos => bf.screenOf(pos[0], pos[1]), rows = new Map();
-      stroke(project(M.circlePoints(view.at[0], view.at[1], view.radius, 96)), DECIDED, 1.5, [8, 6]);
+      stroke(project(M.circlePoints(view.at[0], view.at[1], view.radius, 96)), DECIDED, 1.5, true);
       g.font = '11px system-ui, sans-serif'; g.textAlign = 'left';
       for (const it of view.items) {
         const p = screen(it.pos);
@@ -221,7 +227,7 @@
         stroke([{ x: at.x - CROSS, y: at.y }, { x: at.x + CROSS, y: at.y }, null, { x: at.x, y: at.y - CROSS }, { x: at.x, y: at.y + CROSS }], DECIDED, 2);
         text('decided here', at.x + 10, at.y + 18, DECIDED);
       }
-      const ref = view.refTarget && screen(view.refTarget.pos);
+      const ref = view.refTarget && !stripped(view.refTarget.id) && screen(view.refTarget.pos);
       if (ref) {
         const d = DIAMOND;
         stroke([{ x: ref.x, y: ref.y - d }, { x: ref.x + d, y: ref.y }, { x: ref.x, y: ref.y + d }, { x: ref.x - d, y: ref.y }, { x: ref.x, y: ref.y - d }], INK, 1.5);
@@ -247,7 +253,7 @@
       drawPointed(world);
       drawLink(world);
     }
-    /** "Damaged" / "Disabled" and "Energy X%" right under every craft that has them, chosen or not. One thin, half-transparent grey. */
+    /** "Damaged" / "Disabled", "Energy X%" and "Carrying N" (craft aboard) right under every craft that has them, chosen or not. One thin, half-transparent grey. */
     function drawStatus(world) {
       g.font = '300 ' + STATUS_SIZE + 'px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'top'; g.fillStyle = STATUS_INK;
       for (const c of world.crafts) {
@@ -256,8 +262,9 @@
         const at = bf.getShip(c.id) || c, p = bf.screenOf(at.x, at.y), bottom = p && bf.hullBottom(c.id);
         if (!p || bottom === null) continue;
         const energy = steady('energy|' + c.id, () => M.statusTexts('', c.energy, c.energyMax).energy), condition = M.statusTexts(d.condition, 0, 0).condition;
+        const held = STS.sim.combatView.aboardCount(world, c), carrying = held ? 'Carrying ' + held : '';
         let y = bottom + STATUS_GAP;
-        for (const line of [condition, energy]) if (line) { g.fillText(line, p.x, y); y += STATUS_SIZE + 1; }
+        for (const line of [condition, energy, carrying]) if (line) { g.fillText(line, p.x, y); y += STATUS_SIZE + 1; }
       }
       g.textAlign = 'left'; g.textBaseline = 'alphabetic';
     }
@@ -298,10 +305,10 @@
       // a Detachment craft works from its side's Take position markers: all of them are shown while it is inspected
       if (picked && picked.condition !== 'destroyed' && picked.mind && picked.mind.role === 'combatDetachment')
         for (const m of world.markers) if (m.type === 'takePosition' && m.side === picked.team) mine.add(m.id);
-      const shown = M.overlayMarkers(world, null).filter(m => allMarkers || mine.has(m.id) || m.id === chosenMarker), stacked = new Map();
-      // Team markers: a dashed line between the members, under the labels
+      const shown = M.overlayMarkers(world, null).filter(m => allMarkers || mine.has(m.id) || lit(m.id)), stacked = new Map();
+      // Team markers: a dynamic-opacity line between the members, under the labels
       const at = id => bf.getShip(id) || world.byId.get(id);
-      for (const l of M.teamLinks(world, shown)) stroke(project(M.linePoints(at(l.from), at(l.to))), TEAM_LINE, l.ids.includes(chosenMarker) ? 3 : 1.5, [7, 5]);
+      for (const l of M.teamLinks(world, shown)) stroke(project(M.linePoints(at(l.from), at(l.to))), TEAM_LINE, l.ids.some(lit) ? 3 : 1.5, true);
       for (const m of shown) {
         if (m.onCraft) {                                  // no area: every member carries the label, one below another
           const label = m.name + ' \u00b7 ' + m.secondsLeft + ' s', half = g.measureText(label).width / 2;
@@ -310,13 +317,13 @@
             if (!p) continue;
             stacked.set(id, n + 1);
             const y = p.y + TEAM_LABEL_DROP + n * 14;
-            text(label, p.x, y, bf.teamColor(m.team));
+            text(label, p.x, y, lit(m.id) ? INK : bf.teamColor(m.team));
             markerSpots.push({ id: m.id, x0: p.x - half, x1: p.x + half, y0: y - 7, y1: y + 7 });
           }
           continue;
         }
-        const ring = project(M.circlePoints(m.x, m.y, m.range)), colour = bf.teamColor(m.team), spot = bf.screenOf(m.x, m.y), chosen = m.id === chosenMarker;
-        stroke(ring, colour, chosen ? 3 : 1.2, chosen ? null : [7, 5]);
+        const ring = project(M.circlePoints(m.x, m.y, m.range)), colour = bf.teamColor(m.team), spot = bf.screenOf(m.x, m.y), chosen = lit(m.id);
+        stroke(ring, colour, chosen ? 3 : 1.2, !chosen);
         if (!spot) continue;
         const label = m.name + ' \u00b7 ' + m.secondsLeft + ' s', half = g.measureText(label).width / 2;
         text(label, spot.x, spot.y, colour);
@@ -328,7 +335,7 @@
     function drawWorld(world, picked, currentRadius) {
       // where a craft was last drawn (between two ticks), so lines stay on the model
       const at = c => bf.getShip(c.id) || c, byId = id => world.byId.get(id);
-      for (const b of M.overlayBeams(world)) stroke(project(M.linePoints(at(byId(b.from)), at(byId(b.to)))), BEAM, 1.4, b.solid ? null : [6, 5]);
+      for (const b of M.overlayBeams(world)) stroke(project(M.linePoints(at(byId(b.from)), at(byId(b.to)))), BEAM, 1.4, !b.solid);
       for (const c of world.crafts) {
         if (c.condition === 'destroyed' || !STS.sim.isOffline(world, c)) continue;
         const s = at(c), p = bf.screenOf(s.x, s.y);
@@ -345,6 +352,6 @@
         if (end) stroke([{ x: end.x - 5, y: end.y }, { x: end.x, y: end.y - 5 }, { x: end.x + 5, y: end.y }, { x: end.x, y: end.y + 5 }, { x: end.x - 5, y: end.y }], bf.teamColor(picked.team), 1.5);
       }
     }
-    return { draw, hit, markerAt, highlight(pair) { marked = pair; if (!pair) link.style.display = 'none'; }, point(id) { pointed = id; }, chooseMarker(id) { chosenMarker = id; }, dispose: () => { canvas.remove(); link.remove(); } };
+    return { draw, hit, markerAt, highlight(pair) { marked = pair; if (!pair) link.style.display = 'none'; }, point(id) { pointed = id; }, chooseMarker(id) { chosenMarker = id; }, pointMarker(id) { pointedMarker = id || ''; }, dispose: () => { canvas.remove(); link.remove(); } };
   };
 })();

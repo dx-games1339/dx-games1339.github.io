@@ -45,7 +45,7 @@
 
   /** End a running charge without a shot; nothing happens to a weapon that is not charging. The energy already used is not given back (D44).
       The weapon is left 'ready'; a caller that also throws away the aim sets 'idle' afterwards. Call it while w.target is still the charge's target.
-      reason: 'target' | 'targetLost' | 'offline' | 'switchedOff' | 'disarmed' | 'jump' | a hold reason ('range', 'orderRange', 'chance', 'energy', 'lowEnergy'). */
+      reason: 'target' | 'targetLost' | 'offline' | 'switchedOff' | 'disarmed' | 'jump' | 'stored' | a hold reason ('range', 'orderRange', 'chance', 'energy', 'lowEnergy'). */
   function cancelCharge(world, c, w, reason) {
     if (w.state !== 'charging') return;
     w.state = 'ready'; w.chargeRemaining = 0;
@@ -68,11 +68,13 @@
     const c = world.byId.get(craftId), t = world.byId.get(targetId);
     if (!c) return { ok: false, reason: 'unknown craft' };
     if (!Number.isInteger(weaponIndex) || weaponIndex < 0 || weaponIndex >= c.weapons.length) return { ok: false, reason: 'no such weapon' };
+    if (c.aboard) return { ok: false, reason: 'it is aboard' };
     if (sim.isOffline(world, c)) return { ok: false, reason: 'offline' };
     if (!canAct(world, c)) return { ok: false, reason: 'its weapons are off (craft is ' + c.condition + ')' };
     if (c.jump) return { ok: false, reason: 'it is jumping' };                       // 9.2: a jumping craft cannot target anything
     if (!t) return { ok: false, reason: 'unknown target' };
     if (t === c) return { ok: false, reason: 'it cannot target itself' };
+    if (t.aboard) return { ok: false, reason: 'target is aboard' };
     if (t.condition === 'destroyed') return { ok: false, reason: 'target is destroyed' };
     const w = c.weapons[weaponIndex];
     w.holdRange = (opts && opts.range) || null;
@@ -191,10 +193,10 @@
   }
   sim.preSteps.push(pruneShotLog);
 
-  /** One tick for every weapon, in craft order and then weapon order. */
+  /** One tick for every weapon, in craft order and then weapon order; then those aboard, which have no targets: only their cooldowns run. */
   function stepWeapons(world) {
     const dt = world.dt;
-    for (const c of world.crafts) {
+    for (const list of [world.crafts, world.aboard]) for (const c of list) {
       if (!canAct(world, c) || c.jump) continue;                                           // a jumping craft cannot aim or fire (9.2); jump is not part of canAct
       for (const w of c.weapons) {
         const def = STS.data.weapons[w.type];

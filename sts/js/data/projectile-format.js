@@ -165,7 +165,13 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
     ribbon: { name: 'Ribbon trail', ph: 't', rows: [
       nR('tail', 'Head offset behind the nose', 'u', 0, 20, 0.1, 0.2, 't'), nR('width', 'Width', 'u', 0.05, 4, 0.01, 0.5, 't'), nR('taper', 'Tail width (fraction of head)', '', 0, 1, 0.05, 0.3, 't'),
       nR('opacity', 'Opacity', '', 0, 1, 0.01, 0.24, 't'), nR('curve', 'Fade curve', '', 0.3, 4, 0.1, 1.2, 't'), nR('maxLen', 'Max length (view widths)', '', 0.2, 10, 0.1, 10, 't'),
-      nR('fade', 'Fade time', 's', 1, 20, 0.5, 8, 't'), cR('color', 'Colour', '#ffd0b0', 't')] },
+      nR('fade', 'Fade time', 's', 1, 20, 0.5, 8, 't'), cR('color', 'Colour', '#ffd0b0', 't'),
+      // the trail coming apart as it ages; all at their defaults = the plain ribbon
+      nR('zigzag', 'Dissipation: sideways zig-zag reached by the end of the fade (× κ, 0 = stays straight)', 'u', 0, 200, 1, 0, 't'),
+      nR('zigTime', 'Dissipation: time to the full zig-zag, slow at first (0 = the fade time)', 's', 0, 120, 0.5, 0, 't'),
+      nR('kink', 'Dissipation: length of one zig or zag (× κ)', 'u', 5, 300, 1, 30, 't'),
+      nR('spread', 'Dissipation: width at the end of the fade', '×', 1, 8, 0.1, 1, 't'),
+      nR('breakup', 'Dissipation: how unevenly the trail thins out (0 = evenly)', '', 0, 1, 0.05, 0, 't')] },
     heat: { name: 'Surface heating (scorch + heat spot)', ph: 'cx', rows: [
       nR('delay', 'Start delay', 's', 0, 30, 0.05, 0, 'cx'), nR('dmgSize', 'Black scorch size', 'u', 0.1, 12, 0.05, 0.7, 'cx'), nR('heatSize', 'Heat spot size', 'u', 0.1, 12, 0.05, 0.9, 'cx'),
       nR('heatTime', 'Heat fading time', 's', 1, 60, 0.5, 16, 'cx'), cR('color', 'Heat colour', '#ff2a00', 'cx')] },
@@ -174,11 +180,14 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
 
   // What the shot does to an asteroid it flies into. Looks only, as asteroids are drawn and not simulated. The frag settings are read for 'fragment'.
   const ASTEROID = [
-    sR('asteroidImpact', 'Asteroid impact', [['none', 'None'], ['contact', 'Contact and exit'], ['disintegrate', 'Disintegrate'], ['fragment', 'Fragmentation']], 'contact'),
+    sR('asteroidImpact', 'Rock asteroid impact', [['none', 'None'], ['contact', 'Contact and exit'], ['disintegrate', 'Disintegrate'], ['fragment', 'Fragmentation']], 'contact'),
     sR('fragToward', 'Fragments fly', [['target', 'Towards the target'], ['back', 'Back towards the shooter']], 'target'),
-    nR('fragAngle', 'Fragment angle (most they stray from the flight line)', '\u00b0', 0, 90, 1, 30),
+    nR('fragTight', 'Main stream angle (most that its fragments stray from the flight line)', '\u00b0', 0, 90, 0.5, 3),
+    nR('fragAngle', 'Aberrant angle (most that an aberrant fragment strays)', '\u00b0', 0, 90, 1, 30),
+    nR('fragAberrant', 'Aberrant chance (per fragment; one is always aberrant)', '%', 0, 100, 1, 30),
     nR('fragForce', 'Fragment force (about how far a fragment flies)', '', 0, 500, 1, 67),
-    nR('fragRandom', 'Force randomization (\u00b1 share of the force)', '%', 0, 100, 1, 50)];
+    nR('fragRandom', 'Force randomization (\u00b1 share of the force)', '%', 0, 100, 1, 50),
+    nR('fragImpulse', 'Per-fragment force randomization (a second random impulse, \u00b1 share)', '%', 0, 100, 1, 80)];
   const PHASES = [{ key: 'pre', letter: 'p', name: 'Pre-launch' }, { key: 'launch', letter: 'l', name: 'Launch' }, { key: 'travel', letter: 't', name: 'Projectile travel' },
     { key: 'contact', letter: 'c', name: 'Contact' }, { key: 'exit', letter: 'x', name: 'Exit' }];
   // The fixed properties. `power` is the visual strength used by the shield reactions; `preLead` is how long before the shot the pre-launch phase starts, and how long it lasts.
@@ -189,7 +198,10 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
     nR('speed', 'Flight speed (visual; the hit time of the game comes from the weapon)', 'u/s', 5, 3000, 5, 500),
     nR('speedMin', 'Min flight speed (0 = none)', 'u/s', 0, 3000, 5, 0), nR('speedMax', 'Max flight speed (0 = none)', 'u/s', 0, 3000, 5, 0),
     nR('kOverride', 'K override (above 0: the effect scale of everything this projectile shows, at any camera distance. 0 = global)', '', 0, 30, 0.1, 0),
-    nR('kMax', 'K max (caps the enlargement of everything this projectile shows. 0 = global)', '', 0, 30, 0.1, 0)];
+    nR('kMax', 'K max (caps the enlargement of everything this projectile shows. 0 = global)', '', 0, 30, 0.1, 0),
+    // A shot that misses or goes through flies on past the weapon's maximum range while it fades; each shot picks a share between the two.
+    nR('passMin', 'Fly-past, shortest (share of the weapon\u2019s maximum range)', '%', 0, 200, 1, 10),
+    nR('passMax', 'Fly-past, longest (share of the weapon\u2019s maximum range)', '%', 0, 200, 1, 40)];
   // Scaling Arena's names for properties that are named differently here; read only from files without a format mark.
   const ARENA = { preTime: 'preLead', v: 'speed', vMin: 'speedMin', vMax: 'speedMax' };
   // Arena fields that are not part of a projectile here: combat values (P1), miss rays (they stay on weapons),
@@ -203,13 +215,17 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
   const DIRECTED = ['particles', 'smoke', 'multismoke'];
   const DIRECTION = { p: 'shot', l: 'shot', t: 'back', c: 'normal', x: 'shot' };
 
+  /** A row's min and max are the ends of its slider, not limits of the value. The one floor: a setting whose slider does not go
+      below zero stays at zero or above, and one whose slider starts above zero stays above zero (they are divided by). */
+  const allows = (row, v) => row.min < 0 || (row.min > 0 ? v > 0 : v >= 0);
+
   /** Why `v` does not fit the row, or ''. */
   function fault(row, v) {
     if (row.kind === 'color') return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? '' : 'expected a colour as #rrggbb, got ' + show(v);
     if (row.kind === 'check') return typeof v === 'boolean' ? '' : 'expected true or false, got ' + show(v);
     if (row.kind === 'select') return row.opts.some(o => o[0] === v) ? '' : 'expected one of ' + row.opts.map(o => o[0]).join(', ') + ', got ' + show(v);
     if (typeof v !== 'number' || !Number.isFinite(v)) return 'expected a number, got ' + show(v);
-    return v >= row.min && v <= row.max ? '' : v + ' is outside ' + row.min + ' to ' + row.max;
+    return allows(row, v) ? '' : v + (row.min > 0 ? ' must be above 0' : ' must be 0 or above');
   }
 
   function fill(rows, given, path, errors, out) {
@@ -325,5 +341,5 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
     return out;
   }
 
-  STS.projectileFormat = Object.freeze({ FORMAT, VERSION, PHASES, PROPERTIES, ASTEROID, TYPES, MAX_EFFECTS, IGNORED, effect, validate, typesFor, rowsFor, editPhase });
+  STS.projectileFormat = Object.freeze({ allows, FORMAT, VERSION, PHASES, PROPERTIES, ASTEROID, TYPES, MAX_EFFECTS, IGNORED, effect, validate, typesFor, rowsFor, editPhase });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

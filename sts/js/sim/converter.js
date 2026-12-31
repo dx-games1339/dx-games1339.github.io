@@ -12,6 +12,8 @@
     if (!v) return no('unknown converter');
     if (!t) return no('unknown target');
     if (t === c) return no('it cannot target itself');
+    if (c.aboard) return no('it is aboard');
+    if (t.aboard) return no('target is aboard');
     if (c.condition === 'destroyed' || t.condition === 'destroyed') return no('destroyed');
     if (sim.isOffline(world, c)) return no('offline');
     if (v.target !== targetId) reset(v, targetId);

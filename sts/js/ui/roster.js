@@ -1,5 +1,5 @@
 /* The fleet roster over the left side of the battlefield (docs/COMBAT-UI-PLAN.md step 14): every craft of both fleets with its id,
-   hull, condition and small energy and shield bars. A click chooses the craft; pointing at a row (mouse over it or keyboard focus)
+   hull, condition (and the carrier of a craft aboard) and small energy and shield bars. A click chooses the craft; pointing at a row (mouse over it or keyboard focus)
    rings the craft on the map. Values come from STS.sim.combatView.vitals. Rows are built once and updated in place, so focus and
    the scroll position stay. It starts folded; on small screens it is a drawer (ui/combat.js).
 
@@ -53,7 +53,7 @@
 
     function update(world, pickedId) {
       for (const f of fleets) {
-        const total = String(Math.round(world.alive(f.team).filter(c => !c.removed).reduce((sum, c) => sum + (worth.get(c.id) || 0), 0) * 10) / 10);
+        const total = String(Math.round(STS.sim.survivors(world).filter(c => c.team === f.team && !c.removed).reduce((sum, c) => sum + (worth.get(c.id) || 0), 0) * 10) / 10);
         text(f.score, total);
         attr(f.score, 'aria-label', teamName(f.team) + ' fleet value ' + total);
       }
@@ -64,6 +64,8 @@
         if (condition === 'bloom' && v.hull.consumedIn !== null) state += ' ' + v.hull.consumedIn + ' s';
         if (v.hull.harm) state += ', ' + v.hull.harm;
         if (e.offline) state = (condition === 'intact' ? '' : state + ', ') + 'Offline ' + e.offlineSeconds + ' s';
+        const carrier = c.aboard && !c.removed ? c.aboard.carrierId : null;
+        if (carrier) state = 'Aboard ' + carrier + (state === 'Intact' ? '' : ', ' + state);
         text(row.cond, state);
         row.btn.classList.toggle('is-hurt', condition !== 'intact' || e.offline);
         row.btn.classList.toggle('is-gone', dead);

@@ -131,6 +131,8 @@
   add('number', [], `
     craft.artilleryThreat|Nearest threat, in its weapon ranges
     craft.energyConcern|Energy concern or critical level`, { 'craft.artilleryThreat': { settings: ['screenWidth', 'screenedRelief'] }, 'craft.energyConcern': { settings: ['concernEnergy'] } });
+  add('bool', [], 'craft.energySourceInArea|A visible Generator or Delivery stands in a power draw area or supply zone');
+  add('number', [], 'point.energySourceDistance|Point: distance to the closest visible Generator or Delivery');
   add('bool', [], 'craft.canHuntRival|Enemy artillery is worth hunting', { 'craft.canHuntRival': { settings: ['concernEnergy', 'rivalRangeFraction', 'rivalCostRatio', 'direCostBalance'] } });
   add('bool', ['ship'], 'obj.artilleryRival|Candidate: enemy artillery', { 'obj.artilleryRival': { settings: ['rivalRangeFraction', 'rivalCostRatio'] } });
   add('number', ['ship'], `
@@ -261,6 +263,7 @@
   planner('moveFromDangerZones', 'hull', 'Fly out of danger zones', { fields: { samples: 'samples', pointFactors: 'points' } });
   planner('holdPosition', 'hull', 'Stand still');
   planner('keepDistanceFromNearestEnemy', 'hull', 'Keep distance from the best scored enemy', { fields: { candidateFactors: 'crafts' } });
+  planner('keepDistanceFromEnergySource', 'hull', 'Keep distance from an energy source in a supply area', { fields: { candidateFactors: 'crafts' } });
   planner('closeToAlly', 'hull', 'Close in on the best scored ally to charge it', { fields: { candidateFactors: 'crafts' } });
   planner('moveToPowerDraw', 'hull', 'Move into a power draw area');
   planner('moveToPreferredRange', 'hull', 'Move to the preferred range');

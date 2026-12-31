@@ -138,7 +138,7 @@
   const sstep = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
   const eOut = k => 1 - Math.pow(1 - clamp(k, 0, 1), 3);
 
-  /** The three phases of a Reactor Bloom scaled so that they add up to the fuse (the data has 8 + 4 + 1.5 = 13.5 s = rules.reactorBloom.fuse, scale 1).
+  /** The three phases of a Reactor Bloom scaled so that they add up to the fuse (the data has 25 + 11 + 4 = 40 s = rules.reactorBloom.fuse, scale 1).
       active = the simulation's rules.reactorBloom.active: the moment the reactor consumes the craft (elimination); the phase after it (consume + charge) is split by the data's ratio.
       Without `active` all three are scaled by the same factor. */
   function bloomPhases(fuse, B, active) {
@@ -262,9 +262,13 @@
   }
 
   // ---------------------------------------------------------------- the end of a free flight (a miss, or a shot that overpenetrated)
-  const RANGE_FADE = Object.freeze({ min: 0.10, max: 0.40 });   // share of the maximum range a shot flies on while it fades out, picked per shot
-  /** The share of one shot, from a roll in [0, 1). */
-  const fadeShare = roll => RANGE_FADE.min + clamp(roll, 0, 1) * (RANGE_FADE.max - RANGE_FADE.min);
+  /** The share of the maximum range one shot flies on while it fades out: between the projectile's passMin and passMax (percent),
+      by a roll in [0, 1). look = weaponLook's result; without one, the format's defaults. */
+  const fadeShare = (roll, look) => {
+    const of = key => (look && look[key] !== undefined ? look[key] : STS.projectileFormat.PROPERTIES.find(r => r.key === key).def) / 100;
+    const a = of('passMin'), b = of('passMax');
+    return Math.min(a, b) + clamp(roll, 0, 1) * Math.abs(b - a);
+  };
   /** Distances from the muzzle: the shot is at full strength up to `from` and gone at `to`. `passed` = where an overpenetrating shot
       went through its target: one that hit beyond the maximum range starts to fade there. `share` = this shot's fadeShare. */
   const freeFlight = (maxRange, share, passed = 0) => { const from = Math.max(maxRange, passed); return { from, to: from + share * maxRange }; };
@@ -335,6 +339,7 @@
       case 'ShotFired': return { kind: 'shot', id: ev.projectileId, weapon: weaponKey(ev.weaponType), hit: !!ev.hit, wide: !!ev.hugeMiss };
       case 'ChargeStarted': return { kind: 'charge', weapon: weaponKey(ev.weaponType) };
       case 'ChargeCancelled': return { kind: 'chargeEnd' };
+      case 'CraftStored': return { kind: 'stored', craftId: ev.craftId, carrierId: ev.carrierId };
       case 'ProjectileRedirected': return { kind: 'redirect', id: ev.projectileId };
       case 'ProjectileArrived': return { kind: 'arrive', id: ev.projectileId, hit: !!ev.hit };
       case 'ShieldHit': {
@@ -462,9 +467,18 @@
   /** Which of the four colours a craft's engine trail takes; roll is 0 to 1. Supply craft: secondary. All others: main 50%, each offset 25%. */
   const trailShade = (roleId, roll) => SUPPLY_ROLES.includes(roleId) ? 'secondary' : roll < 0.5 ? 'main' : roll < 0.75 ? 'offset1' : 'offset2';
 
-  STS.view.fxMath = { statusTexts, teamPalette, trailShade, nearEdges, circlePoints, linePoints, labelSpot, overlayMarkers, teamLinks, overlayArrows, overlayBeams, kappa, shotKappa, viewWidth, profDist, motOf, motG, motionPlan, shieldRadius, ringFactor, shieldReaction, touchesTarget, pickMissRay, weaponLook, visualSpeed, rayBoxes, raySphere, faceCap, aimPoint, flightFraction, weaponKey, effectFor, clamp,
+  /** How an ice rock breaks under a weapon of impact `impact` (C = view.asteroids.iceBreak, roll in [0, 1)): pieces, cone (degrees), force, volume share. */
+  function iceBreak(C, impact, roll) {
+    const share = (x, [a, b]) => clamp((x - a) / (b - a), 0, 1), mix = ([a, b], t) => a + (b - a) * t, t = share(impact, C.impact);
+    const lo = Math.round(mix([C.count[0], C.countMax], t)), hi = Math.round(mix([C.count[1], C.countMax], t)), count = lo + Math.floor(roll * (hi - lo + 1));
+    return { count, cone: mix(C.cone, t), force: mix(C.force, t), volume: mix(C.volume, share(count, C.volumeAt)) };
+  }
+  /** Opacity of a dynamic-opacity line at a time in ms: 0.25 up to 0.65 and back, every 2.6 s (css/main.css has the same). */
+  const LINE_PULSE = { min: 0.25, max: 0.65, period: 2600 };
+  const linePulse = ms => LINE_PULSE.min + (LINE_PULSE.max - LINE_PULSE.min) * (1 - Math.cos(2 * Math.PI * ms / LINE_PULSE.period)) / 2;
+  STS.view.fxMath = { LINE_PULSE, linePulse, iceBreak, statusTexts, teamPalette, trailShade, nearEdges, circlePoints, linePoints, labelSpot, overlayMarkers, teamLinks, overlayArrows, overlayBeams, kappa, shotKappa, viewWidth, profDist, motOf, motG, motionPlan, shieldRadius, ringFactor, shieldReaction, touchesTarget, pickMissRay, weaponLook, visualSpeed, rayBoxes, raySphere, faceCap, aimPoint, flightFraction, weaponKey, effectFor, clamp,
     sstep, eOut, bloomPhases, bloomState, explosionBall, blastLight, ringState, zoneRing, wreckHeat, randomQuat, rotatedHalf, planWreck, flyerDist, flyerPlan, lensRadius, lensStrength, shipRayWorld,
-    DANGER_VIZ, dangerZoneCentre, TACTICAL_RAY, rayTip, RANGE_FADE, fadeShare, freeFlight, rangeFade, shieldBreath };
+    DANGER_VIZ, dangerZoneCentre, TACTICAL_RAY, rayTip, fadeShare, freeFlight, rangeFade, shieldBreath };
   /** The smoke emitter limit per game object (setting maxSmokes, 0 = no limit). add(owner, on) makes an emitter for `owner`; on() says whether it still emits,
       has(id) whether any of its puffs are left. Above the limit the oldest one is marked dead and drop(id) removes its puffs. */
   STS.view.createSmokeSlots = function (limit, has, drop) {

@@ -13,7 +13,7 @@
     WorldCreated: 'WorldCreated',                     // { seed, crafts }
     MoveOrdered: 'MoveOrdered',                       // { craftId, x, y }
     DestinationReached: 'DestinationReached',         // { craftId, x, y }
-    MoveCancelled: 'MoveCancelled',                   // { craftId, reason: 'immobilized' }
+    MoveCancelled: 'MoveCancelled',                   // { craftId, reason: 'immobilized' | 'jump' | 'idle' | 'stored' }
     ConditionChanged: 'ConditionChanged',             // { craftId, from, to }
     AimStarted: 'AimStarted',                         // { shooterId, weaponId, targetId, aimTime }
     ChargeStarted: 'ChargeStarted',                   // { shooterId, weaponId, weaponType, targetId, chargeTime }: a weapon with a charge time starts to charge
@@ -25,6 +25,8 @@
     ComponentHit: 'ComponentHit',                     // { projectileId, targetId, shooterId, weaponId, component ('hull'|'reactor'), roll, total, chance, outcome ('damaged'|'disabled'|'destroyed'|'reactor_bloom'|null), chances|null, targetCondition }  (outcome null: craft already in Reactor Bloom, visual only)
     CraftOffline: 'CraftOffline',                     // { craftId, until }: it could not pay its upkeep (energy.js); until = the tick it comes back
     CraftOnline: 'CraftOnline',                       // { craftId }
+    CraftStored: 'CraftStored',                       // { craftId, carrierId, hangarId }: a craft was taken into a hangar (hangar.js)
+    CraftReleased: 'CraftReleased',                   // { craftId, carrierId, hangarId, x, y }: a craft left a hangar
     PowerSwitchStarted: 'PowerSwitchStarted',         // { craftId, mode ('on'|'off'), ids, endTick }
     PowerSwitched: 'PowerSwitched',                   // { craftId, mode, ids }
     ConverterBeamStarted: 'ConverterBeamStarted',     // { craftId, converterId, targetId }
@@ -44,7 +46,7 @@
     JumpStarted: 'JumpStarted',                       // { craftId, from, to, dist, prepTime, flightAt }: the craft stops, drops its targets and idles
     JumpFlightStarted: 'JumpFlightStarted',           // { craftId, from, to }: preparation over, the craft starts to move at jump speed
     JumpEnded: 'JumpEnded',                           // { craftId, x, y, cancelled }: landed (cancelled: a Damaged, Disabled or destroyed craft stopped where it was)
-    ProjectileRedirected: 'ProjectileRedirected'      // { projectileId, targetId, from, to, arrivesAt }: a shot in flight at a craft that started to jump becomes a huge miss
+    ProjectileRedirected: 'ProjectileRedirected'      // { projectileId, targetId, from, to, arrivesAt }: a shot in flight at a craft that started to jump, or was taken aboard, becomes a huge miss
   });
   const eventTypes = new Set(Object.values(events));
   /** Condition order: a craft only ever gets worse (spec 8.10.5): intact < damaged < disabled < bloom < destroyed. A Disabled craft can go into bloom, never back. */
@@ -102,6 +104,10 @@
       })),
       status: { shots: [], tags: [] },                // what evaluations may remember about the craft; shots: who fired at it, with what (weapons.js recordShot); tags: role tags (mind/state.js)
       converters: eq.filter(e => e && e.kind === 'converter').map((e, i) => ({ id: src.id + '-cv' + i, type: e.id, state: 'idle', target: null, aimRemaining: 0, halted: null })),
+      hangars: eq.filter(e => e && e.kind === 'hangar').map((e, i) => ({   // hangar.js; docs/HANGAR-PLAN.md
+        id: src.id + '-h' + i, type: e.id, mode: null, targets: [], points: {}, at: null, cycleLeft: 0, state: 'idle', stored: []
+      })),
+      aboard: null,                                   // { carrierId, hangarId } while in a hangar (the craft is then in world.aboard)
       exposure: null,                                 // { amount, at }: extra visibility points and when the last were gained (8.8.2)
       composition: STS.rules.buildComposition(hull),  // the parts a hit can land on (8.10.8): hull first, then the reactor
       radius: (src.hullDef ? STS.shipModel.fromBlocks(hull.model.blocks, hull.model.cls) : STS.shipModel.shipSpec(src.hull)).radius, // model radius: a danger zone that touches the craft reaches it (8.10.9)
@@ -131,7 +137,8 @@
       seed, tick: 0, time: 0, dt: STS.data.rules.sim.tick,
       mapId: battle.mapId, map: battle.map || null, width: battle.width, height: battle.height, diagonal: battle.diagonal,
       players: battle.players.map(p => Object.assign({}, p)),
-      crafts: [], byId: new Map(),
+      crafts: [], byId: new Map(),                    // crafts: those on the map, in battle order; byId: every craft
+      aboard: [],                                     // craft in a hangar, in battle order (hangar.js)
       projectiles: [], projectileCount: 0,
       markers: [], markerSeq: 0,                      // team markers (mind/markers.js)
       shotLog: [],                                    // recent shots (weapons.js), DECISIONS D15
@@ -144,7 +151,7 @@
     world.events = createEventBus(world);
     /** Crafts that are not destroyed; of one team when given (win detection). */
     world.alive = team => world.crafts.filter(c => c.condition !== 'destroyed' && (team === undefined || c.team === team));
-    for (const src of battle.crafts) { const c = makeCraft(src, world); world.crafts.push(c); world.byId.set(c.id, c); }
+    for (const src of battle.crafts) { const c = makeCraft(src, world); c.order = world.crafts.length; world.crafts.push(c); world.byId.set(c.id, c); }
     if (STS.mind && STS.mind.assignRoleTags) for (const c of world.crafts) STS.mind.assignRoleTags(c, c.config.role || 'scout');
     if (world.autonomy) for (const c of world.crafts) sim.initBehaviour(world, c);   // one draw per craft, in battle order: the offset of its thinking cycle
     if (world.autonomy && STS.mind && STS.mind.initCraft) for (const c of world.crafts) STS.mind.initCraft(world, c, c.config.role || 'scout');
@@ -160,6 +167,7 @@
   function orderMove(world, craftId, x, y) {
     const c = world.byId.get(craftId);
     if (!c) return { ok: false, reason: 'unknown craft' };
+    if (c.aboard) return { ok: false, reason: 'it is aboard' };
     if (world.tick < c.offlineUntil) return { ok: false, reason: 'offline' };
     if (c.jump) return { ok: false, reason: 'it is jumping' };
     if (!c.systems.engines) return { ok: false, reason: 'its engines are off (craft is ' + c.condition + ')' };
@@ -176,8 +184,8 @@
       What it does to the systems (spec 8.10.5):
         damaged    engines and weapons off (the shield keeps working); the craft stops, forgets its destination and its targets
         disabled   engines, weapons and shield off, likewise stops and disarms
-        bloom      NO system changes: no disarm, no stop, the destination stays; it only starts the 13.5 s countdown. After rules.reactorBloom.active (8 s) damage.js stepBloom
-                   consumes the craft (setCondition destroyed, cause 'consumed'); the ball explodes when the 13.5 s are over
+        bloom      NO system changes: no disarm, no stop, the destination stays; it only starts the 40 s countdown. After rules.reactorBloom.active (25 s) damage.js stepBloom
+                   consumes the craft (setCondition destroyed, cause 'consumed'); the ball explodes when the 40 s are over
         destroyed  everything off, stops, disarms (a craft destroyed in mid-flight, also a craft the reactor consumes, loses its destination)
       A craft that was already Damaged or Disabled keeps its systems off when it goes into bloom: bloom gives nothing back. */
   function setCondition(world, craftId, condition, extra) {
@@ -218,6 +226,7 @@
     if (c.dest) { c.dest = null; world.events.emit('MoveCancelled', { craftId, reason: 'immobilized' }); }
     c.speed = 0; c.vx = 0; c.vy = 0;
     sim.disarm(world, c, 'disarmed');
+    sim.breakHangars(world, c);                                                // hangar.js: orders end; a destroyed craft's cargo goes with it
     sim.cancelJump(world, c);                                                  // a craft that gets worse in the middle of a jump stops where it is
     return true;
   }
@@ -289,9 +298,11 @@
   }
 
   // Later systems hook into the tick here instead of editing step(): preSteps(world), craftSteps(world, craft) just before that craft moves, postSteps(world).
-  sim.preSteps = []; sim.craftSteps = []; sim.postSteps = [];
+  // aboardSteps(world, craft): the craft steps that also run for a craft in a hangar, at any depth (world.aboard holds them all).
+  sim.preSteps = []; sim.craftSteps = []; sim.aboardSteps = []; sim.postSteps = [];
 
-  /** Advance exactly one tick. Crafts are processed in battle order.
+  /** Advance exactly one tick. Crafts are processed in battle order, those on the map first, then those aboard.
+      A craft aboard only runs its energy, power switching and orders, its cooldowns and its shield; it does not move.
       Order: thinking clock (autonomous worlds only), movement, shield regeneration (state at the start of the tick, so a hit this tick interrupts it), arrivals (shield and hull
       outcomes), Reactor Bloom countdowns (an exploding craft does not fire in its last tick), then weapons. */
   function step(world) {
@@ -303,6 +314,7 @@
       for (const f of sim.craftSteps) f(world, c);
       moveCraft(world, c);
     }
+    for (const c of world.aboard) for (const f of sim.aboardSteps) f(world, c);
     separateCrafts(world);
     sim.stepShields(world);
     sim.stepProjectiles(world);                       // arrivals first, so a shot fired this tick is never processed in the tick it leaves
@@ -312,11 +324,12 @@
   }
 
   /** Text copy of everything that decides the future (not the RNG, which hides its state), for comparing runs. */
-  const snapshot = world => JSON.stringify({ tick: world.tick, time: world.time, crafts: world.crafts, projectiles: world.projectiles, shotLog: world.shotLog, markers: world.markers });
+  const snapshot = world => JSON.stringify({ tick: world.tick, time: world.time, crafts: world.crafts, aboard: world.aboard, projectiles: world.projectiles, shotLog: world.shotLog, markers: world.markers });
 
   sim.events = events;
   sim.conditions = CONDITION_RANK;
   sim.createWorld = createWorld;
+  sim.insideMap = insideMap;
   sim.orderMove = orderMove;
   sim.travelTime = travelTime;
   sim.setCondition = setCondition;

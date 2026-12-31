@@ -39,8 +39,10 @@
     const charge = o.charge > 0 ? o.charge : 0, fired = start + charge, at = fired + flight;
     const base = { projectileId: o.id || 'stage', shooterId: 'shooter', targetId: 'target', weaponId: o.id || 'stage', weaponType: o.weaponType };      // a weapon per shot: charges may overlap
     const ev = (type, time, more) => Object.assign({ type, time }, base, more);
+    const miss = STS.data.rules.projectile.miss, angle = 2 * Math.PI * Math.random(), r = miss.min + (miss.max - miss.min) * Math.random();    // as sim/weapons.js
+    const to = hit ? { x: D, y: 0 } : { x: D + Math.cos(angle) * r, y: Math.sin(angle) * r };
     const events = [
-      ev('ShotFired', fired, { projectile: o.projectile, hit, from: { x: 0, y: 0 }, to: { x: D, y: hit ? 0 : 70 }, arrivesAt: at }),
+      ev('ShotFired', fired, { projectile: o.projectile, hit, from: { x: 0, y: 0 }, to, arrivesAt: at }),
       ev('ProjectileArrived', at, { hit })
     ];
     if (charge) events.unshift(ev('ChargeStarted', start, { projectile: o.projectile, chargeTime: charge }));
@@ -74,7 +76,7 @@
     function composerOf(v) {
       if (v.post || !postOk) return v.post;
       try {
-        const composer = new T.EffectComposer(renderer);
+        const composer = STS.view.makeComposer(T, renderer);
         composer.setPixelRatio(pixelRatio);
         composer.addPass(new T.RenderPass(v.scene, v.camera));
         if (v.lens) composer.addPass(v.lens);

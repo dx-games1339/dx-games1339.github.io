@@ -48,12 +48,13 @@
       show = () => { input[key] = get(); };
       input.addEventListener('change', () => { set(input[key]); show(); });
     } else {
-      input = h('input', { type: 'number', id, class: 'proj-num', min: r.min, max: r.max, step: r.step, 'aria-label': aria });
+      input = h('input', { type: 'number', id, class: 'proj-num', step: r.step, 'aria-label': aria });
       range = h('input', { type: 'range', min: r.min, max: r.max, step: r.step, 'aria-label': name + unit + ', slider' });
       show = () => { input.value = range.value = get(); };
       const keep = text => {
         const n = parseFloat(text);
-        if (Number.isFinite(n)) set(Math.max(r.min, Math.min(r.max, n)));
+        // typed values may lie past the slider's ends; below the floor, the slider's lowest value is taken
+        if (Number.isFinite(n)) set(STS.projectileFormat.allows(r, n) ? n : r.min);
         show();                                                    // what is shown is what is stored
       };
       range.addEventListener('input', () => { input.value = range.value; });

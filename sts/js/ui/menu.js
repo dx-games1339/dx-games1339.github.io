@@ -10,8 +10,8 @@
     <linearGradient id="trail" x1="0" x2="1"><stop offset="0" stop-color="#4fb8ff" stop-opacity="0"/><stop offset="1" stop-color="#4fb8ff" stop-opacity=".8"/></linearGradient>
   </defs>
   <circle cx="200" cy="200" r="120" fill="none" stroke="#2a3240" stroke-width="1.5"/>
-  <circle cx="200" cy="200" r="60" fill="none" stroke="#1a212b" stroke-width="1.5" stroke-dasharray="3 7"/>
-  <path d="M 52 338 L 306 163" stroke="#ffa63d" stroke-width="2" stroke-dasharray="10 8" fill="none"/>
+  <circle cx="200" cy="200" r="60" fill="none" class="pulse-line" stroke="#1a212b" stroke-width="1.5"/>
+  <path d="M 52 338 L 306 163" class="pulse-line" stroke="#ffa63d" stroke-width="2" fill="none"/>
   <circle cx="52" cy="338" r="15" fill="none" stroke="#ffa63d" stroke-width="3"/>
   <circle cx="52" cy="338" r="8" fill="none" stroke="#ffa63d" stroke-width="3"/>
   <g transform="translate(313 159) rotate(70)">

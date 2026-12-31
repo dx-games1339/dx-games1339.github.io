@@ -218,6 +218,7 @@
   /** When the craft thinks next: { seconds, fraction (of its cycle still to go) }, or { reason } when it will not (DECISIONS D29, D14). */
   function nextThink(craft, world) {
     if (craft.condition === 'destroyed') return { reason: 'destroyed' };
+    if (craft.aboard) return { reason: 'aboard' };
     if (!STS.sim.canThink(craft)) return { reason: 'disabled' };
     if (STS.sim.isOffline(world, craft)) return { reason: 'offline' };
     if (!craft.mind || !craft.think) return { reason: 'not scheduled' };

@@ -28,7 +28,8 @@
   "rivalCostRatio": 1.5,
   "direCostBalance": 3,
   "safeRangeFraction": 1.5,
-  "fireRangeFraction": 0.85
+  "fireRangeFraction": 0.85,
+  "standoffFraction": 0.85
  },
  "goals": {
   "arSelfPreserve": {
@@ -147,8 +148,10 @@
    "name": "Power management",
    "category": "maintenance",
    "tasks": [
+    "arRechargeAtSource",
     "arRecharge",
-    "arRestore"
+    "arRestore",
+    "arPowerFire"
    ],
    "factors": [
     {
@@ -158,12 +161,8 @@
      "input": "craft.energyConcern",
      "points": [
       [
-       0,
-       -100
-      ],
-      [
        1,
-       30
+       0
       ],
       [
        2,
@@ -213,6 +212,7 @@
    "name": "Bombard",
    "category": "aggression",
    "tasks": [
+    "arHold",
     "arPosition",
     "arFire"
    ],
@@ -560,6 +560,13 @@
      "args": {
       "task": "arRecharge"
      }
+    },
+    {
+     "id": "sourceThere",
+     "label": "An energy source stands ready",
+     "kind": "flat",
+     "input": "craft.energySourceInArea",
+     "value": -100
     }
    ],
    "action": {
@@ -697,6 +704,16 @@
      "args": {
       "task": "arRecharge"
      }
+    },
+    {
+     "id": "goingToSource",
+     "label": "Already doing it",
+     "kind": "flat",
+     "input": "craft.hasTask",
+     "value": -100,
+     "args": {
+      "task": "arRechargeAtSource"
+     }
     }
    ],
    "action": {
@@ -783,6 +800,31 @@
      "args": {
       "task": "arPosition"
      }
+    },
+    {
+     "id": "goodRange",
+     "label": "At a good firing distance",
+     "kind": "curveOf",
+     "input": "craft.nearestEnemyStandoff",
+     "points": [
+      [
+       0.59,
+       0
+      ],
+      [
+       0.6,
+       -100
+      ],
+      [
+       1,
+       -100
+      ],
+      [
+       1.01,
+       0
+      ]
+     ],
+     "whenMissing": 0
     }
    ],
    "action": {
@@ -916,6 +958,23 @@
       "value": 30
      },
      {
+      "id": "allySource",
+      "label": "Near an allied energy source",
+      "kind": "curveOf",
+      "input": "point.energySourceDistance",
+      "points": [
+       [
+        0,
+        25
+       ],
+       [
+        600,
+        0
+       ]
+      ],
+      "whenMissing": 0
+     },
+     {
       "id": "step",
       "label": "Short way",
       "kind": "curveOf",
@@ -1042,6 +1101,10 @@
       "points": [
        [
         0,
+        -100
+       ],
+       [
+        0.01,
         0
        ],
        [
@@ -1284,6 +1347,266 @@
      }
     ]
    }
+  },
+  "arPowerFire": {
+   "id": "arPowerFire",
+   "name": "Fire",
+   "category": "aggression",
+   "component": "weaponGroup",
+   "deadline": "default",
+   "replaces": true,
+   "cancelWhen": [
+    {
+     "id": "targetGone"
+    },
+    {
+     "id": "targetOutsideRadius"
+    }
+   ],
+   "factors": [
+    {
+     "id": "base",
+     "label": "Base",
+     "kind": "flat",
+     "input": "always",
+     "value": 40
+    },
+    {
+     "id": "ordered",
+     "label": "Best target already ordered",
+     "kind": "flat",
+     "input": "group.bestTargetOrdered",
+     "value": -100
+    },
+    {
+     "id": "idle",
+     "label": "No target yet",
+     "kind": "flat",
+     "input": "group.hasTarget",
+     "value": 20,
+     "not": true
+    }
+   ],
+   "action": {
+    "type": "attackTarget",
+    "candidates": "enemiesInRadius",
+    "candidateFactors": [
+     {
+      "id": "rival",
+      "label": "Enemy artillery",
+      "kind": "flat",
+      "input": "obj.artilleryRival",
+      "value": 80
+     },
+     {
+      "id": "preferred",
+      "label": "At or above preferred cost",
+      "kind": "curveOf",
+      "input": "obj.targetCostShare",
+      "points": [
+       [
+        0.99,
+        0
+       ],
+       [
+        1,
+        20
+       ]
+      ]
+     },
+     {
+      "id": "cheap",
+      "label": "Cheaper than preferred",
+      "kind": "curveOf",
+      "input": "obj.cheapness",
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        1,
+        -60
+       ]
+      ]
+     },
+     {
+      "id": "costly",
+      "label": "Costlier",
+      "kind": "curveOf",
+      "input": "obj.targetCostShare",
+      "points": [
+       [
+        1,
+        0
+       ],
+       [
+        3,
+        15
+       ]
+      ],
+      "scaleBy": "craft.opportunism"
+     },
+     {
+      "id": "hit",
+      "label": "Hit chance",
+      "kind": "curveOf",
+      "input": "obj.hitChanceFromMe",
+      "points": [
+       [
+        0,
+        -100
+       ],
+       [
+        0.01,
+        0
+       ],
+       [
+        1,
+        30
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  "arHold": {
+   "id": "arHold",
+   "name": "Hold firing position",
+   "category": "movement",
+   "component": "hull",
+   "deadline": "default",
+   "replaces": true,
+   "cancelWhen": [],
+   "factors": [
+    {
+     "id": "goodRange",
+     "label": "At a good firing distance",
+     "kind": "curveOf",
+     "input": "craft.nearestEnemyStandoff",
+     "points": [
+      [
+       0.59,
+       -100
+      ],
+      [
+       0.6,
+       50
+      ],
+      [
+       1,
+       50
+      ],
+      [
+       1.01,
+       -100
+      ]
+     ],
+     "whenMissing": 0
+    },
+    {
+     "id": "already",
+     "label": "Already doing it",
+     "kind": "flat",
+     "input": "craft.hasTask",
+     "value": -100,
+     "args": {
+      "task": "arHold"
+     }
+    }
+   ],
+   "action": {
+    "type": "holdPosition"
+   }
+  },
+  "arRechargeAtSource": {
+   "id": "arRechargeAtSource",
+   "name": "Go recharge at a source",
+   "category": "movement",
+   "component": "hull",
+   "deadline": "default",
+   "replaces": true,
+   "cancelWhen": [
+    {
+     "id": "recharged"
+    }
+   ],
+   "factors": [
+    {
+     "id": "base",
+     "label": "Base",
+     "kind": "flat",
+     "input": "always",
+     "value": 20
+    },
+    {
+     "id": "independence",
+     "label": "Energy independence",
+     "kind": "curveOf",
+     "input": "craft.energyIndependence",
+     "points": [
+      [
+       0,
+       40
+      ],
+      [
+       1,
+       20
+      ],
+      [
+       3,
+       -30
+      ]
+     ]
+    },
+    {
+     "id": "source",
+     "label": "An energy source stands ready",
+     "kind": "flat",
+     "input": "craft.energySourceInArea",
+     "value": 10
+    },
+    {
+     "id": "noSource",
+     "label": "No energy source in a supply area",
+     "kind": "flat",
+     "input": "craft.energySourceInArea",
+     "value": -100,
+     "not": true
+    },
+    {
+     "id": "already",
+     "label": "Already doing it",
+     "kind": "flat",
+     "input": "craft.hasTask",
+     "value": -100,
+     "args": {
+      "task": "arRechargeAtSource"
+     }
+    }
+   ],
+   "action": {
+    "type": "keepDistanceFromEnergySource",
+    "candidateFactors": [
+     {
+      "id": "near",
+      "label": "Close source",
+      "kind": "curveOf",
+      "input": "obj.distance",
+      "points": [
+       [
+        0,
+        100
+       ],
+       [
+        5000,
+        0
+       ]
+      ]
+     }
+    ]
+   },
+   "countsAs": "drawEnergy"
   }
  }
 }

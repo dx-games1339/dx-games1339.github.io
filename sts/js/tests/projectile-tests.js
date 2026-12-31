@@ -61,12 +61,13 @@
     t('lightning is pre-launch and travel only, lens spheres pre-launch only, both with limits', () => {
       const v = phases => F().validate({ id: 'a', name: 'A', phases }).ok;
       return (v({ pre: [{ type: 'lightning' }, { type: 'lens' }], travel: [{ type: 'lightning' }] }) && !v({ launch: [{ type: 'lightning' }] }) && !v({ travel: [{ type: 'lens' }] }) &&
-        !v({ pre: [{ type: 'lightning', strands: 13 }] }) && !v({ pre: [{ type: 'lens', interval: 0 }] })) || 'bad';
+        !v({ pre: [{ type: 'lightning', strands: -1 }] }) && !v({ pre: [{ type: 'lens', interval: 0 }] })) || 'bad';
     });
     t('refused: an effect in a phase it cannot be used in', () => bad(p => { p.phases.contact.push({ type: 'ribbon' }); }, 'cannot be used'));
     t('refused: an unknown setting', () => bad(p => { p.phases.launch[0].sise = 2; }, 'phases.launch[0].sise'));
     t('refused: text for a number, and a number that is not finite', () => bad(p => { p.phases.launch[0].size = '2'; }, 'expected a number') === true && bad(p => { p.coreLen = Infinity; }, 'expected a number'));
-    t('refused: a number beyond its limit', () => bad(p => { p.phases.launch[1].count = 100000; }, 'outside 0 to 300'));
+    t('refused: a negative number where the slider does not go below zero', () => bad(p => { p.phases.launch[1].count = -1; }, 'must be 0 or above'));
+    t('a value past the end of its slider is kept', () => { const p = F().validate(Object.assign(JSON.parse(JSON.stringify(STS.projectileFiles.find(x => x.id === 'c3_artillery'))), { fragForce: 9000 })); return p.ok && p.value.fragForce === 9000 || p.errors.join(); });
     t('refused: a bad colour or choice', () => bad(p => { p.core = 'blue'; }, '#rrggbb') === true && bad(p => { p.phases.launch[1].motion = 'teleport'; }, 'expected one of'));
     t('refused: more effects in a phase than the limit', () => bad(p => { p.phases.travel = Array.from({ length: F().MAX_EFFECTS + 1 }, () => ({ type: 'halo' })); }, 'the limit is'));
 
@@ -99,14 +100,29 @@
     t('accumulation: the ball is pre-launch only, the inflow not at launch', () => {
       const v = phases => F().validate({ id: 'x', name: 'X', phases });
       return v({ pre: [{ type: 'accum', shape: 'core' }, { type: 'accpart' }], travel: [{ type: 'accpart', follow: false }], contact: [{ type: 'accpart', dur: 2 }] }).ok
-        && !v({ launch: [{ type: 'accpart' }] }).ok && !v({ travel: [{ type: 'accum' }] }).ok && !v({ pre: [{ type: 'accpart', rate: 601 }] }).ok;
+        && !v({ launch: [{ type: 'accpart' }] }).ok && !v({ travel: [{ type: 'accum' }] }).ok && !v({ pre: [{ type: 'accpart', rate: -1 }] }).ok;
     });
     t('rays and rings: phases, the contact direction, the tick setting', () => {
       const v = phases => F().validate({ id: 'a', name: 'A', phases });
       return F().effect('ring', 'contact').dir === 'normal' && F().effect('rays', 'launch').dir === 'shot'
         && !v({ travel: [{ type: 'rays' }] }).ok && !v({ pre: [{ type: 'ring' }] }).ok
         && v({ launch: [{ type: 'ring', face: true }] }).ok && !v({ launch: [{ type: 'ring', face: 1 }] }).ok
-        && !v({ launch: [{ type: 'rays', rays: 33 }] }).ok;
+        && !v({ launch: [{ type: 'rays', rays: -1 }] }).ok;
+    });
+
+    g('Ice asteroid break-up');
+    const ICE = { impact: [100, 3500], count: [3, 9], countMax: 30, cone: [38, 4], force: [70, 400], volume: [1.5, 2.5], volumeAt: [10, 30] };
+    const br = (impact, roll) => STS.view.fxMath.iceBreak(ICE, impact, roll || 0), is = (r, want) => Object.keys(want).every(k => Math.abs(r[k] - want[k]) < 1e-9) || JSON.stringify(r);
+    t('a weak weapon gives the fewest pieces, the widest cone and the least force', () => [0, 25, 100].every(i => is(br(i), { count: 3, cone: 38, force: 70, volume: 1.5 }) === true && br(i, 0.999).count === 9));
+    t('at the top impact and above it: 30 pieces, a narrow cone, the most force and volume', () => [3500, 9000].every(i => [0, 0.999].every(roll => is(br(i, roll), { count: 30, cone: 4, force: 400, volume: 2.5 }) === true)));
+    t('a heavier weapon never gives fewer pieces, less force or a wider cone', () => {
+      let was = br(0);
+      for (let i = 100; i <= 3500; i += 100) { const r = br(i); if (r.count < was.count || r.force < was.force || r.cone > was.cone || r.volume < was.volume) return JSON.stringify([i, was, r]); was = r; }
+      return true;
+    });
+    t('the pieces\u2019 total volume grows with their number', () => {
+      const vol = n => STS.view.fxMath.iceBreak(Object.assign({}, ICE, { count: [n, n], countMax: n }), 0, 0).volume;
+      return [[3, 1.5], [10, 1.5], [20, 2], [30, 2.5]].every(([n, v]) => Math.abs(vol(n) - v) < 1e-9) || [3, 10, 20, 30].map(vol).join();
     });
 
     g('Projectile library');
@@ -118,12 +134,12 @@
     t('asteroid impact: C3 artillery breaks rocks into fragments, every other projectile gets contact and exit; the weapon and the Force Wave are its defaults', () => {
       const list = STS.projectiles.list().map(x => STS.projectiles.get(x.id)), c3 = list.find(p => p.id === 'c3_artillery');
       const wave = c3.phases.launch.find(e => e.type === 'forcewave');
-      return (list.every(p => p.asteroidImpact === (p.id === 'c3_artillery' ? 'fragment' : 'contact')) && c3.fragAngle === 30 && c3.fragForce === 67 && c3.fragRandom === 50
+      return (list.every(p => p.asteroidImpact === (p.id === 'c3_artillery' ? 'fragment' : 'contact')) && c3.fragTight === 3 && c3.fragAngle === 24 && c3.fragAberrant === 30 && c3.fragForce === 133 && c3.fragRandom === 32 && c3.fragImpulse === 80
         && c3.fragToward === 'target' && wave && wave.radius === 45 && wave.force === 75 && STS.data.weapons.c2_large_cannon.look === 'c3_artillery') || JSON.stringify([c3.asteroidImpact, wave]);
     });
     t('asteroid impact: an unknown kind or a number outside its limits is refused, and a Force Wave is launch only', () => {
       const bad = change => { const p = STS.projectiles.get('c3_artillery'); change(p); return !STS.projectileFormat.validate(p).ok; };
-      return bad(p => { p.asteroidImpact = 'melt'; }) && bad(p => { p.fragAngle = 91; }) && bad(p => { p.phases.exit.push({ type: 'forcewave' }); });
+      return bad(p => { p.asteroidImpact = 'melt'; }) && bad(p => { p.fragAngle = -1; }) && bad(p => { p.phases.exit.push({ type: 'forcewave' }); });
     });
     t('a saved projectile is there for a library loaded later from the same storage', () => {
       const store = memory(), r = lib(store).save(sample()), after = lib(store);
@@ -464,14 +480,19 @@
       const sprites = [], ribbons = [], verts = [];
       class Spot extends Vec {
         set(x, y, z) { return Object.assign(this, { x, y, z }); }
-        copy(v) { return this.set(v.x, v.y, v.z); }
+        copy(v) { return this.set(v.x, v.y || 0, v.z || 0); }
+        fromArray(a, i) { return this.set(a[i], a[i + 1], a[i + 2]); }
+        add(v) { return this.set(this.x + v.x, (this.y || 0) + (v.y || 0), (this.z || 0) + (v.z || 0)); }
+        sub(v) { return this.set(this.x - v.x, (this.y || 0) - (v.y || 0), (this.z || 0) - (v.z || 0)); }
+        length() { return Math.hypot(this.x, this.y || 0, this.z || 0); }
+        multiplyScalar(k) { return this.set(this.x * k, (this.y || 0) * k, (this.z || 0) * k); }
         distanceTo(v) { return Math.hypot(this.x - v.x, this.y - v.y, this.z - v.z); }
       }
       class Col { set(c) { this.hex = c; this.mix = 0; return this; } lerp(c, a) { this.mix = a; return this; } }
       const fx = V().createTravelFx({ T: { Vector3: Spot, Color: Col }, viewWidth: () => 100, removeSprite: () => {}, removeRibbon: () => {}, ribFinish: () => {},
         sprite: () => { const s = { position: new Spot(), scale: { setScalar(v) { this.v = v; } }, material: { color: new Col() }, visible: false }; sprites.push(s); return s; },
         ribbon: () => { const r = { mesh: {}, geo: { setDrawRange() {} } }; ribbons.push(r); return r; },
-        ribVert: (r, i, p, prev, next, w, c, a) => verts.push({ i, x: p.x, w, a }) });
+        ribVert: (r, i, p, prev, next, w, c, a) => verts.push({ i, x: p.x, z: p.z || 0, w, a }) });
       const at = (x, alpha = 1) => ({ pos: new Spot(x), core: new Spot(x - 1), dir: new Spot(1), k: 2, distance: 50, alpha });
       return { fx, sprites, ribbons, verts, at };
     };
@@ -492,6 +513,23 @@
       const head = r.verts[r.verts.length - 1]; r.fx.stop();
       const kept = r.fx.step(r.at(20), 1), gone = r.fx.step(r.at(20), 1.5);
       return (close(head.x, 18) && close(head.w, 1) && kept === false && gone === true) || JSON.stringify([head, kept, gone]);
+    });
+    t('a dissipating ribbon is laid straight, then moves apart sideways as it ages; a plain one stays put', () => {
+      const spread = zigzag => {
+        const r = travel(); r.fx.start([F().effect('ribbon', 'travel', { zigzag, kink: 5, fade: 20 })]);
+        const sideways = (x, dt) => { r.verts.length = 0; r.fx.step(r.at(x), dt); return Math.max(...r.verts.map(v => Math.abs(v.z))); };
+        sideways(0, 0.2); const young = sideways(40, 0.2); r.fx.stop();
+        return [young, sideways(40, 8)];
+      };
+      const plain = spread(0), jag = spread(60);
+      return (plain[0] === 0 && plain[1] === 0 && jag[1] > 5 && jag[1] > 3 * jag[0]) || JSON.stringify([plain, jag]);
+    });
+    t('a longer time to the full zig-zag keeps a dissipating ribbon straighter at the same age', () => {
+      const at8 = zigTime => { const r = travel(); r.fx.start([F().effect('ribbon', 'travel', { zigzag: 60, zigTime, kink: 5, fade: 20 })]);
+        r.fx.step(r.at(0), 0.2); r.fx.step(r.at(40), 0.2); r.fx.stop(); r.verts.length = 0; r.fx.step(r.at(40), 8);
+        return Math.max(...r.verts.map(v => Math.abs(v.z))); };
+      const quick = at8(10), slow = at8(80);
+      return (quick > 5 && slow < quick / 4) || [quick, slow].join();
     });
     t('a later shot reuses the sprites and ribbons of its slot, and every travel effect gets its own', () => {
       const r = travel(), list = [F().effect('halo', 'travel'), F().effect('halo', 'travel'), F().effect('ribbon', 'travel')];

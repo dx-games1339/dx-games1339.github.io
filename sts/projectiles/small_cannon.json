@@ -13,11 +13,16 @@
   "speedMax": 350,
   "kOverride": 0,
   "kMax": 0,
+  "passMin": 10,
+  "passMax": 40,
   "asteroidImpact": "contact",
   "fragToward": "target",
+  "fragTight": 3,
   "fragAngle": 30,
+  "fragAberrant": 30,
   "fragForce": 67,
   "fragRandom": 50,
+  "fragImpulse": 80,
   "phases": {
     "pre": [],
     "launch": [
@@ -141,7 +146,12 @@
         "curve": 1.2,
         "maxLen": 10,
         "fade": 5,
-        "color": "#a6ceff"
+        "color": "#a6ceff",
+        "zigzag": 0,
+        "zigTime": 0,
+        "kink": 30,
+        "spread": 1,
+        "breakup": 0
       }
     ],
     "contact": [
