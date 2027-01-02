@@ -34,7 +34,7 @@
     const queue = craft.mind.tasks['weaponGroup:' + group.id] || [];
     return Object.assign({}, ctx, { group: { id: group.id, kind: group.kind, target,
       aimed: group.kind === 'weapon' ? ready(craft, group).filter(w => w.target != null && (w.aimed || w.state === 'ready' || w.state === 'charging'))
-        .map(w => ({ target: w.target, aimTime: STS.data.weapons[w.type].aimTime })) : [],
+        .map(w => ({ target: w.target, aimTime: STS.rules.weaponDef(w).aimTime })) : [],
       queuedTargets: queue.map(t => t.payload && t.payload.targetId).filter(id => id != null),
       allFiring: group.kind === 'weapon' && target != null && ready(craft, group).every(w => w.state === 'aiming' || w.state === 'charging' || w.state === 'cooldown'),
       hasPoweredWeapon: group.devices.some(d => sim.weaponUsable(craft, d)),

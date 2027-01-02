@@ -187,7 +187,7 @@
       const src = dep.rosters[p.id].find(c => c.id === pl.id);
       crafts.push({
         id: p.id + '-' + pl.id, craftId: pl.id, owner: p.id, team, rosterIndex: i,
-        hull: src.hull, equipment: src.equipment.slice(), config: STS.fleet.copyConfig(src.config),
+        hull: src.hull, equipment: src.equipment.slice(), ...(src.placement ? { placement: src.placement.slice() } : {}), config: STS.fleet.copyConfig(src.config),
         x: pl.x, y: pl.y, heading: pl.heading, placeholder: p.kind === 'ai' && /^a\d+$/.test(pl.id)   // only the stand-in fleet (ids a1, a2, ...) counts as a placeholder
       });
     }));

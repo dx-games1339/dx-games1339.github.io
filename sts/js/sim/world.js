@@ -79,13 +79,15 @@
   function makeCraft(src, world) {
     const hull = src.hullDef || STS.data.hulls[src.hull], eq = (src.equipment || []).map(id => STS.data.equipment[id]);
     const shieldDefs = eq.filter(e => e && e.type === 'shield'), pool = STS.rules.stackShields(shieldDefs);
-    const power = STS.rules.energyStats(hull, src.equipment);
+    const power = STS.rules.energyStats(hull, src.equipment, src.placement);
+    const socks = STS.rules.placeSlots(hull, src.equipment || [], src.placement).socks.filter((s, i) => eq[i] && eq[i].type === 'weapon');
     // the scenario's weapon groups, in the order of the weapons; without them no weapon carries a number
     const groups = src.weaponGroups && STS.rules.weaponGroups(src.equipment, src.weaponGroups).filter(n => n);
     return {
       id: src.id, craftId: src.craftId, owner: src.owner, team: src.team, ...STS.fleet.craftValuesOf(src.config), placeholder: !!src.placeholder,
       hull: src.hull, hullDef: hull, integrity: hull.integrity,
       equipment: (src.equipment || []).slice(),       // every installed part, also those with no state of their own (reactors, batteries)
+      ...(src.placement ? { placement: src.placement.slice() } : {}),
       baseVisibility: hull.visibility,
       x: src.x, y: src.y, heading: src.heading, prevX: src.x, prevY: src.y,
       speed: 0, vx: 0, vy: 0,
@@ -100,7 +102,7 @@
       shieldIds: shieldDefs.map(d => d.id),          // installed shields; part ids '<craft id>-s<index>'
       shield: shieldDefs.length ? STS.rules.newShieldState({ integrity: pool.max }) : null,   // their one pool
       weapons: eq.filter(e => e && e.type === 'weapon').map((e, i) => ({
-        id: src.id + '-w' + i, type: e.id, state: 'idle', target: null, aimRemaining: 0, aimTotal: 0, cooldown: 0, chargeRemaining: 0, aimed: false, holdRange: null, minChance: null, ...(groups ? { group: groups[i] } : {})
+        id: src.id + '-w' + i, type: e.id, ...(socks[i] ? { socket: socks[i] } : {}), state: 'idle', target: null, aimRemaining: 0, aimTotal: 0, cooldown: 0, chargeRemaining: 0, aimed: false, holdRange: null, minChance: null, ...(groups ? { group: groups[i] } : {})
       })),
       status: { shots: [], hits: [], tags: [] },                // what evaluations may remember about the craft; shots: who fired at it, with what (weapons.js recordShot); tags: role tags (mind/state.js)
       converters: eq.filter(e => e && e.kind === 'converter').map((e, i) => ({ id: src.id + '-cv' + i, type: e.id, state: 'idle', target: null, aimRemaining: 0, halted: null })),

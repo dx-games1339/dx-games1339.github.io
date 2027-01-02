@@ -26,7 +26,7 @@
     return l.length ? Math.min(...l) : null;
   }
   /** The longest range weapon of the craft. */
-  const mainWeapon = ctx => ctx.world.byId.get(ctx.craft.id).weapons.map(w => STS.data.weapons[w.type])
+  const mainWeapon = ctx => ctx.world.byId.get(ctx.craft.id).weapons.map(w => STS.rules.weaponDef(w))
     .sort((a, b) => b.maxRange - a.maxRange)[0];
   /** 2: not one shot of the main weapon. 1: one shot only, or below the concern share. 0: fine. */
   function energyConcern(ctx) {

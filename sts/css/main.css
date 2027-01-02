@@ -1091,3 +1091,24 @@ body:has(.screen.battle) { overflow: hidden; overscroll-behavior: none; }       
 .tip-markers button[aria-pressed="true"] { border-color: var(--hot); color: var(--hot); }
 @media (pointer: coarse) { .tip-markers button { min-height: 44px; } }
 .tip-none { color: var(--dim); }
+
+/* Sockets: a half-outline on a weapon in effect slots (top and left edge, faded out at 2/3), its name and colour in the card */
+[data-sock="rapidfire"] { --sock: #c77dff; }
+[data-sock="sniper"] { --sock: #ff9f43; }
+.part[data-sock]::before { content: ''; position: absolute; inset: 4px; pointer-events: none; background:
+  linear-gradient(to right, var(--sock) 35%, transparent 67%) top left / 100% 2px no-repeat,
+  linear-gradient(to bottom, var(--sock) 35%, transparent 67%) top left / 2px 100% no-repeat; }
+.sock-name { color: var(--sock); text-decoration: underline dotted; cursor: help; }
+.sock-info { display: none; color: var(--ink); }
+.sock-name:hover .sock-info, .sock-name:focus .sock-info { display: block; }
+.tip-stats dd.stat-up { color: #6fdc8c; }
+.tip-stats dd.stat-down { color: #ff8a80; }
+
+/* Choosing the slots for a part (ui/componentGrid.js) */
+.place-pick { color: var(--ink); background: var(--panel); border: 1px solid var(--line-hi); border-radius: 10px; padding: 1rem 1.1rem; width: min(22rem, calc(100% - 2rem)); }
+.place-pick[open] { display: grid; gap: .6rem; }
+.place-pick::backdrop { background: rgba(5, 7, 11, .7); }
+.place-pick h3, .place-pick p { margin: 0; }
+.place-option { display: grid; gap: .15rem; text-align: left; }
+.place-option small { color: var(--dim); }
+.gear-zones { display: grid; gap: inherit; min-width: 0; }

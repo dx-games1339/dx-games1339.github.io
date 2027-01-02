@@ -35,7 +35,8 @@
   function projectileShot(o) {
     const D = o.distance || 250, def = o.weapon || STS.data.weapons[o.weaponType], hit = o.outcome !== 'miss';
     const start = o.start === undefined ? DELAY : o.start, flight = D / STS.rules.shotSpeed(def);       // the logical flight
-    const M = STS.view.fxMath, seen = D / M.visualSpeed(M.weaponLook(o.weaponType, o.projectile && STS.projectiles.get(o.projectile)), D);
+    const M = STS.view.fxMath, look = M.weaponLook(o.weaponType, o.projectile && STS.projectiles.get(o.projectile));
+    const seen = look.coreType === 'beam' ? 0 : D / M.visualSpeed(look, D);
     const charge = o.charge > 0 ? o.charge : 0, fired = start + charge, at = fired + flight;
     const base = { projectileId: o.id || 'stage', shooterId: 'shooter', targetId: 'target', weaponId: o.id || 'stage', weaponType: o.weaponType };      // a weapon per shot: charges may overlap
     const ev = (type, time, more) => Object.assign({ type, time }, base, more);
@@ -224,7 +225,7 @@
         if (v.rig) v.rig.update(real, v.keys);                      // flying goes on while the shot is paused
         renderer.setViewport(i * w, 0, w, h); renderer.setScissor(i * w, 0, w, h);
         // the engine plays events in the order it is given them, so those of overlapping shots are handed over only when due
-        while (v.queue.length && v.queue[0].time <= now) { const ev = v.queue.shift(); v.fx.event(ev); v.ast.event(ev); }
+        while (v.queue.length && v.queue[0].time <= now) v.fx.event(v.queue.shift());
         v.look.step(dt, v.ships.values(), dt, false);
         v.fx.frame(now, dt);
         v.ast.frame(now, dt);

@@ -2,6 +2,12 @@
    STS.blueprint.parse(text) -> { ok, doc } | { ok: false, error }.  fromSpec(name, shipSpec) copies a generated hull.  A new kind of object adds a reader to `types`. */
 (function (root) {
   'use strict';
+  /** The saved slot picks of a loadout, or nothing: { placement } to spread into the result. */
+  const readPlacement = (slots, gear, p) => {
+    if (p === undefined) return {};
+    if (!Array.isArray(p) || p.length !== gear.length || !STS.rules.equipmentFits(slots, gear, p)) throw new Error('The slot placement is not valid.');
+    return { placement: p.slice() };
+  };
   const STS = root.STS = root.STS || {};
   const FORMAT = 'sts-construct', VERSION = 2, MAX_BLOCKS = 200;
   const SHAPES = ['cube', 'thruster', 'triangle'], AXES = [['x', 'w'], ['y', 'h'], ['z', 'l']], TOUCH = 0.1, SNAP = 0.6;
@@ -18,8 +24,9 @@
     return out;
   }
   const DEFAULT_GEAR = Object.freeze(['c1_cannon', 'c1_shield', 'c1_reactor', 'c1_battery']);     // new loadouts and scenario ships; hulls generate no energy
+  const MAX_ITEMS = 60;   // the largest hull has 58 slots
   /** Ship loadout stats: key -> [min, max, label]. */
-  const STATS = { exterior: [0, 20, 'Exterior slots'], interior: [0, 20, 'Interior slots'], cost: [0, 10000, 'Cost'], integrity: [1, 10000, 'Hull integrity'], visibility: [1, 20000, 'Visibility'],
+  const STATS = { exterior: [0, 20, 'Exterior slots'], interior: [0, 60, 'Interior slots'], cost: [0, 10000, 'Cost'], integrity: [1, 10000, 'Hull integrity'], visibility: [1, 20000, 'Visibility'],
     speed: [0.5, 1000, 'Speed (units/s)'], energyMax: [0, 100000, 'Energy capacity'], moveUpkeep: [0, 100, 'Energy per second moving'],
     turnTime: [0, 600, 'Turn time (s for 180\u00b0)'],
     hullSize: [1, 10000, 'Hull hit size'], reactorSize: [0, 10000, 'Reactor hit size'], dangerSmall: [0, 2000, 'Small danger zone radius'], dangerLarge: [0, 4000, 'Large danger zone radius'] };
@@ -35,9 +42,10 @@
       }
       const { exterior, interior } = out; delete out.exterior; delete out.interior;
       if (!Number.isInteger(exterior) || !Number.isInteger(interior) || !Number.isInteger(d.cls) || d.cls < 0 || d.cls >= STS.data.view.classes.od.length) throw new Error('Slots and size class must be whole numbers in range.');
-      if (!Array.isArray(d.equipment) || d.equipment.length > 40) throw new Error('A loadout needs an equipment list of at most 40 items.');
+      if (!Array.isArray(d.equipment) || d.equipment.length > MAX_ITEMS) throw new Error('A loadout needs an equipment list of at most ' + MAX_ITEMS + ' items.');
       Object.assign(out, { slots: { exterior, interior }, cls: d.cls, blocks: types.ship(d).blocks, equipment: d.equipment.slice(), config: STS.fleet.readConfig(d.config) });
       if (!STS.rules.equipmentFits(out.slots, out.equipment)) throw new Error('The equipment does not fit this hull or is unknown.');
+      Object.assign(out, readPlacement(out.slots, out.equipment, d.placement));
       const bad = STS.fleet.validateConfig(out.config).errors;
       if (bad.role) throw new Error('The role is missing or not playable.');
       for (const k of Object.keys(STS.data.decisions.craftValues)) if (bad[k]) throw new Error(bad[k]);
@@ -54,8 +62,9 @@
         if (s.loadout) ship.loadout = make('loadout', s.loadout.name, s.loadout);
         // a file may leave out equipment or role; a config without a role is refused
         const gear = s.equipment === undefined ? DEFAULT_GEAR : s.equipment;
-        if (!Array.isArray(gear) || gear.length > 40 || !STS.rules.equipmentFits((ship.loadout || STS.data.hulls[ship.hull]).slots, gear)) bad('its equipment does not fit or is unknown.');
+        if (!Array.isArray(gear) || gear.length > MAX_ITEMS || !STS.rules.equipmentFits((ship.loadout || STS.data.hulls[ship.hull]).slots, gear)) bad('its equipment does not fit or is unknown.');
         ship.equipment = gear.slice();
+        Object.assign(ship, readPlacement((ship.loadout || STS.data.hulls[ship.hull]).slots, ship.equipment, s.placement));
         if (s.weaponGroups !== undefined) {                       // one number per equipment item; 0 for what is not a weapon
           const g = s.weaponGroups;
           if (!Array.isArray(g) || g.length !== gear.length || !g.every(n => Number.isInteger(n) && n >= 0 && n <= 99)) bad('its weapon groups are not valid.');
@@ -73,12 +82,12 @@
     preset(d) {
       if (!Object.prototype.hasOwnProperty.call(STS.data.hulls, d.hull)) throw new Error('Unknown hull.');
       const gear = d.equipment;
-      if (!Array.isArray(gear) || gear.length > 40 || !STS.rules.equipmentFits(STS.data.hulls[d.hull].slots, gear)) throw new Error('The equipment does not fit this hull or is unknown.');
+      if (!Array.isArray(gear) || gear.length > MAX_ITEMS || !STS.rules.equipmentFits(STS.data.hulls[d.hull].slots, gear)) throw new Error('The equipment does not fit this hull or is unknown.');
       const g = d.weaponGroups;
       if (g !== undefined && (!Array.isArray(g) || g.length !== gear.length || !g.every(n => Number.isInteger(n) && n >= 0 && n <= 99))) throw new Error('The weapon groups are not valid.');
       const config = STS.fleet.readConfig(d.config), bad = Object.values(STS.fleet.validateConfig(config).errors);
       if (bad.length) throw new Error(typeof bad[0] === 'string' ? bad[0] : 'The role is missing or not playable.');
-      return { hull: d.hull, equipment: gear.slice(), weaponGroups: STS.rules.weaponGroups(gear, g), config };
+      return { hull: d.hull, equipment: gear.slice(), ...readPlacement(STS.data.hulls[d.hull].slots, gear, d.placement), weaponGroups: STS.rules.weaponGroups(gear, g), config };
     },
     ship(d) {
       if (!Array.isArray(d.blocks) || !d.blocks.length || d.blocks.length > MAX_BLOCKS) throw new Error('A ship needs 1 to ' + MAX_BLOCKS + ' shapes.');

@@ -225,7 +225,7 @@
   };
   const weaponAt = (c, slot) => c.weapons.findIndex(w => 'weapon:' + w.id === slot);
   const weaponsOff = (world, c) => c.systems.weapons ? null : 'its weapons are off (craft is ' + c.condition + ')';
-  const weaponRows = (world, c) => c.weapons.map((w, i) => ({ slot: 'weapon:' + w.id, label: STS.data.weapons[w.type].name + ' ' + (i + 1),
+  const weaponRows = (world, c) => c.weapons.map((w, i) => ({ slot: 'weapon:' + w.id, label: STS.rules.weaponDef(w).name + ' ' + (i + 1),
     reason: c.partsOff.includes(w.id) ? 'switched off' : null }));
 
   function shootType(limit) {
@@ -247,7 +247,7 @@
       apply(world, c, a) {                                                      // every tick: a choice of the same target keeps the aim
         const i = weaponAt(c, a.slot), w = c.weapons[i], opts = limit.opts && limit.opts(a.params[limit.param]);
         if (c.jump || !sim.assignTarget(world, c.id, i, a.params.targetId, opts).ok || !sim.weaponUsable(c, w)) return 'paused';
-        const def = STS.data.weapons[w.type];
+        const def = STS.rules.weaponDef(w);
         return sim.holdsFire(c, w, def, sim.shotOdds(world, c, w, world.byId.get(w.target))) ? 'waiting' : 'running';
       },
       release(world, c, a, reason) {

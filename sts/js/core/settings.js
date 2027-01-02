@@ -35,6 +35,17 @@
     };
   }
 
+  /** Remove everything the game keeps in a localStorage-like store (its keys start 'sts-' or 'sts.'); other pages of the same
+      address keep theirs. -> false when the store cannot be read or changed. */
+  function clearSaved(storage) {
+    try {
+      const keys = [];
+      for (let i = 0; i < storage.length; i++) keys.push(storage.key(i));
+      for (const k of keys) if (/^sts[-.]/.test(k)) storage.removeItem(k);
+      return true;
+    } catch (e) { return false; }
+  }
+
   function createFrameGate() {
     let due = 0;
     const gate = (nowMs, maxFps) => {
@@ -52,6 +63,11 @@
   STS.settings = createSettings(store, () => !!(root.matchMedia && root.matchMedia('(pointer: coarse)').matches));
   STS.createSettings = createSettings;
   STS.createFrameGate = createFrameGate;
+  STS.clearSaved = clearSaved;
+  /** Clear what this browser keeps for the game. -> false when it would not let us. */
+  STS.clearStorage = () => {
+    try { return clearSaved(root.localStorage) && clearSaved(root.sessionStorage); } catch (e) { return false; }   // reading them can throw
+  };
   STS.FPS_CHOICES = FPS_CHOICES;
   STS.TRAIL_FADE_CHOICES = TRAIL_FADE_CHOICES;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

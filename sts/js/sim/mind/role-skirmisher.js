@@ -8,7 +8,7 @@
   /** A share of the longest maximum range among the mounted weapons; never of the shortest. Converters are not weapons.
       A craft without a weapon takes the share of its preferred range, so that it still has a distance to keep. */
   function shareOfRange(craft, key) {
-    const ranges = craft.weapons.map(w => STS.data.weapons[w.type].maxRange);
+    const ranges = craft.weapons.map(w => STS.rules.weaponDef(w).maxRange);
     return mind.num(craft, 'p:' + key) * (ranges.length ? Math.max(...ranges) : craft.mind.settings.preferredRange);
   }
   /** The distance the role keeps. */

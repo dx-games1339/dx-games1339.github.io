@@ -32,7 +32,7 @@
   /** Every part of a craft that can be switched: [{ id, kind: 'weapon'|'shield'|'converter'|'hangar', upkeep, converter, off, busy }]. */
   function powerParts(c) {
     const part = (id, kind, upkeep) => ({ id, kind, upkeep: upkeep || 0, converter: kind === 'converter', off: isOff(c, id), busy: isBusy(c, id) });
-    return c.weapons.map(w => part(w.id, 'weapon', STS.data.weapons[w.type].energyUpkeep))
+    return c.weapons.map(w => part(w.id, 'weapon', STS.rules.weaponDef(w).energyUpkeep))
       .concat(c.shieldIds.map((id, i) => part(shieldPartId(c, i), 'shield', STS.data.shields[id].energyUpkeep)))
       .concat((c.converters || []).map(v => Object.assign(part(v.id, 'converter', 0), { transferRate: STS.data.devices[v.type].transferRate })))
       .concat((c.hangars || []).map(h => part(h.id, 'hangar', 0)));
@@ -70,7 +70,8 @@
   function energyUse(world, c) {
     if (isOffline(world, c)) return 0;
     let use = c.dest ? c.hullDef.moveUpkeep || 0 : 0;
-    for (const w of c.weapons) if (!isOff(c, w.id)) use += STS.data.weapons[w.type].energyUpkeep || 0;
+    for (const w of c.weapons) if (!isOff(c, w.id)) use += STS.rules.weaponDef(w).energyUpkeep || 0;
+    for (const id of c.equipment || []) { const e = STS.data.equipment[id]; if (e && e.gives) use += e.energyUpkeep || 0; }
     const charging = sim.shieldRegenerating(world, c);
     for (const def of activeShields(c)) use += (def.energyUpkeep || 0) + (charging ? def.regenEnergy || 0 : 0);
     return use;

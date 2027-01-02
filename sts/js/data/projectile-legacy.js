@@ -49,7 +49,7 @@
     // Launch: muzzle halo, flash, particles, smoke
     if (g('muzzle', 1) > 0) add('launch', 'halo', { color: tint, size: 1.1 * g('muzzle', 1), sizeFrom: 0.9 / 1.1, opacity: 0.5, time: 1, inner: 0 });
     if (w.lnFlash > 0) add('launch', 'halo', { color: w.lnFlashColor || '#ffffff', size: w.lnFlashDisc || 0, sizeFrom: 0.5, opacity: 1, offset: g('lnFlashOffset', 0.8), time: g('lnFlashTime', 0.3),
-      inner: 0.5, innerFrom: 0.5, innerTime: 0.7, light: w.lnFlash, lightSize: g('lnFlashSize', 30), lightCurve: g('lnFlashCurve', 1.6), lightColor: w.lnFlashColor || '#ffffff' });
+      inner: 0.5, innerFrom: 0.5, innerTime: 0.7 });
     for (const P of ['ln', 'l2']) if (count(P) > 0) add('launch', 'particles', group(P, 1));
     const smokeColor = g('lnSmokeColor', '#aab0b8'), smokeColor2 = g('lnSmokeColor2', '#6c717a'), smokeColRand = g('lnSmokeColRand', 0.3);
     if (g('lnSmokeKind', 'single') === 'multi') add('launch', 'multismoke', { delay: g('msDelay', 0), rays: g('msRays', 4), layout: g('msLayout', 'ring'), angle: g('msAngle', 30), roll: g('msRoll', 'random'),
@@ -76,13 +76,12 @@
         randDist: 0, drag: w.contactDrag, lift: w.contactLift, fade: w.contactLife, grow: 1.8, opacity: 0.5, color, color2: color, colRand: g('contactColRand', 0.3), dir: 'normal', randSpeed: 0.6,
         randSize: 0.28, randLife: 0.33, randPos: 0 }, motion('contact')));
     }
-    add('contact', 'halo', { color: '#fff3d6', size: g('contactSize', 2) * 3.4, sizeFrom: 1 / 3.4, opacity: 1, offset: 0.08, time: 0.2, light: g('contactFlash', 0), lightSize: 10, lightCurve: 1,
-      lightColor: tint, lightMode: 'quick', lightShift: 0.62 });
+    add('contact', 'halo', { color: '#fff3d6', size: g('contactSize', 2) * 3.4, sizeFrom: 1 / 3.4, opacity: 1, offset: 0.08, time: 0.2 });
     const flash = g('ctFlash', rip ? g('lnFlash', 0) : 0);
     if (flash > 0) {
       const color = g('ctFlashColor', g('lnFlashColor', '#ffffff'));
       add('contact', 'halo', { color, size: g('ctFlashDisc', g('lnFlashDisc', 0)), sizeFrom: 0.5, opacity: 1, offset: g('ctFlashOffset', g('lnFlashOffset', 0.8)), time: g('ctFlashTime', g('lnFlashTime', 0.3)),
-        inner: 0.5, innerFrom: 0.5, innerTime: 0.7, light: flash, lightSize: g('ctFlashSize', g('lnFlashSize', 30)), lightCurve: g('ctFlashCurve', g('lnFlashCurve', 1.6)), lightColor: color });
+        inner: 0.5, innerFrom: 0.5, innerTime: 0.7 });
     }
     const heat = { dmgSize: g('dmgSize', 0.7), heatSize: g('heatSize', 0.9), heatTime: g('heatTime', 16), color: g('heat', '#ff2a00') };
     add('contact', 'heat', heat);

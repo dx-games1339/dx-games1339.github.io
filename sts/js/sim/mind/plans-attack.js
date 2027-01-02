@@ -83,7 +83,7 @@
     return group.devices.some(w => {
       const t = w.target != null && world.byId.get(w.target);
       return !!t && t.condition !== 'destroyed' && sim.weaponUsable(craft, w)
-        && sim.holdReason(craft, w, STS.data.weapons[w.type], sim.shotOdds(world, craft, w, t)) === null;
+        && sim.holdReason(craft, w, STS.rules.weaponDef(w), sim.shotOdds(world, craft, w, t)) === null;
     });
   }
   const own = ctx => ctx.world.byId.get(ctx.craft.id);

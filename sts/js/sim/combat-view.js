@@ -122,7 +122,7 @@
   const lost = (c, type) => c.condition === 'destroyed' || (type === 'shield' ? !c.systems.shield : type !== 'module' && !c.systems.weapons);
 
   function components(world, c) {
-    const equipment = c.equipment.map(id => STS.data.equipment[id]), place = STS.rules.placeSlots(c.hullDef, c.equipment);
+    const equipment = c.equipment.map(id => STS.data.equipment[id]), place = STS.rules.placeSlots(c.hullDef, c.equipment, c.placement);
     let weapon = 0, shield = 0, converter = 0, hangar = 0;                                       // numbered as in world.js makeCraft
     const parts = equipment.flatMap((e, i) => {
       if (!e) return null;
@@ -130,18 +130,18 @@
         : e.kind === 'hangar' ? c.hangars[hangar++].id : null;
       const switching = !!c.power && c.power.ids.includes(partId);
       const state = lost(c, e.type) ? 'lost' : switching ? (c.power.mode === 'on' ? 'switchingOn' : 'switchingOff') : c.partsOff.includes(partId) ? 'off' : 'on';
-      const tile = { equipId: e.id, type: e.type, zone: place.zones[i], width: e.slots, partId, state,
+      const tile = { equipId: e.id, type: e.type, zone: place.zones[i], socket: place.socks[i], width: e.slots, partId, state,
         switchSeconds: state === 'switchingOn' || state === 'switchingOff' ? secondsUntil(world, c.power.endTick) : null };
       if (tile.zone !== 'split') return tile;
       return ['exterior', 'interior'].map(zone => Object.assign({}, tile, { zone, width: e.split[zone], linked: true }));
     }).filter(Boolean);
-    const zone = z => ({ size: c.hullDef.slots[z], used: place.used[z] });
+    const zone = z => ({ size: place.cap[z], used: place.used[z] });
     return { slots: { exterior: zone('exterior'), interior: zone('interior') }, parts };
   }
 
   /** The action on a weapon or converter, or null. */
   const actionFor = (c, g) => c.actions.find(a => a.slot === g.kind + ':' + g.device.id) || null;
-  const defOf = g => (g.kind === 'weapon' ? STS.data.weapons : STS.data.devices)[g.device.type];
+  const defOf = g => g.kind === 'weapon' ? STS.rules.weaponDef(g.device) : STS.data.devices[g.device.type];
   /** One entry per weapon and converter with the id and kind of its group, in G order. */
   const devicesOf = c => STS.mind.groupsOf(c).flatMap(g => g.devices.map(device => ({ id: g.id, kind: g.kind, device })));
 

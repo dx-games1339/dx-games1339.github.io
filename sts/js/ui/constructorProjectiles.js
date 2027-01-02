@@ -19,7 +19,7 @@
   const CUSTOM_TYPE = 'preview_custom';
   const TABS = [['projectile', 'Projectile'], ['effect', 'Effect'], ['fire', 'Fire']];
   const num = (key, label, unit, min, max, step) => ({ key, label, unit, min, max, step });
-  const STAT_ROWS = [num('speedBase', 'Logical speed (decides when the shot hits; what is seen flies at the projectile\u2019s own speed)', 'u/s', 5, 3000, 5),
+  const STAT_ROWS = [num('speedBase', 'Logical speed (decides when the shot hits, 0 = at once; what is seen flies at the projectile\u2019s own speed)', 'u/s', 0, 3000, 5),
     num('maxRange', 'Range (a free shot fades out after it)', 'u', 10, 6000, 10), num('chargeTime', 'Charge time', 's', 0, 60, 0.1)];
   const WEAPON_NOTE = 'Custom stats are for the preview only and are kept until the page is reloaded. A weapon of the game shows its own; changing one copies them to Custom stats.';
 
@@ -69,12 +69,14 @@
       showList(); showActions();
       return r.ok;
     }
+    const isBeam = () => P.get(chosen.projectile).coreType === 'beam';
     /** The stats the next shot is fired with. Custom ones start the same for every projectile, with a charge as long as its pre-launch. */
     function statsNow() {
       if (chosen.weapon !== CUSTOM) return STS.data.weapons[chosen.weapon];
       // miss rays as the game weapon drawn with this projectile casts them, else as any weapon that casts them
       const casts = Object.values(STS.data.weapons).filter(w => w.missRays), like = casts.find(w => w.look === chosen.projectile) || casts[0] || {};
-      return Object.assign({ speedBase: 500, maxRange: 1000, chargeTime: P.get(chosen.projectile).preLead, missRays: like.missRays, missSpread: like.missSpread }, readStats()[chosen.projectile]);
+      const beam = isBeam();
+      return Object.assign({ speedBase: beam ? 0 : 500, maxRange: 1000, chargeTime: P.get(chosen.projectile).preLead, missRays: like.missRays, missSpread: like.missSpread }, readStats()[chosen.projectile], beam ? { speedBase: 0 } : null);
     }
     const statRows = STAT_ROWS.map(r => row(r, 'proj-w-' + r.key, () => statsNow()[r.key], value => {
       if (value === statsNow()[r.key]) return;
@@ -103,7 +105,9 @@
     function change(key, value) {
       const p = P.get(chosen.projectile);
       p[key] = value;
-      return keep(p);
+      const ok = keep(p);
+      if (key === 'coreType') showType();
+      return ok;
     }
     /** Keep a changed projectile. It is seen with the next Fire; nothing is fired here. */
     function keep(p) {
@@ -184,12 +188,25 @@
     // ---- the fixed properties: one line per row of the format
     const controls = FORMAT.PROPERTIES.filter(r => r.key !== 'preLead').map(r => Object.assign({ key: r.key }, row(r, 'proj-p-' + r.key, () => P.get(chosen.projectile)[r.key], value => change(r.key, value))));
     const group = (title, has) => [h('h3', null, title), controls.filter(c => has(c.key)).map(c => c.el)];
-    const isCore = key => key.startsWith('core');
+    const isCore = key => key.startsWith('core') && key !== 'coreType';
+    const isLaser = key => key.startsWith('laser');
     const isFlight = key => ['speed', 'speedMin', 'speedMax', 'kOverride', 'kMax'].includes(key);
     const isPass = key => key.startsWith('pass');
+    const isOther = key => key !== 'coreType' && !isCore(key) && !isLaser(key) && !isFlight(key) && !isPass(key);
+    const propertyRows = h('div', { class: 'proj-rows' });
+    /** Only what does something for the chosen core type is listed. A beam has no flying core and no flight speed; its core colour stays. */
+    function showType() {
+      const beam = isBeam();
+      propertyRows.replaceChildren(...[
+        controls.find(c => c.key === 'coreType').el,
+        beam ? group('Laser beam', key => key === 'core' || isLaser(key)) : group('Core', isCore),
+        group(beam ? 'Scaling' : 'Scaling and speed limits', key => isFlight(key) && !(beam && key.startsWith('speed'))),
+        group('Fly-past after a miss or pass-through', isPass), group('Other', isOther)].flat(Infinity));
+      statRows[STAT_ROWS.findIndex(r => r.key === 'speedBase')].el.hidden = beam;
+      showStats();
+    }
     const properties = h('details', { class: 'proj-section', ontoggle: () => { chosen.properties = properties.open; } },
-      h('summary', null, h('span', { class: 'proj-name' }, 'Properties')),
-      h('div', { class: 'proj-rows' }, [group('Core', isCore), group('Scaling and speed limits', isFlight), group('Fly-past after a miss or pass-through', isPass), group('Other', key => !isCore(key) && !isFlight(key) && !isPass(key))].flat(Infinity)));
+      h('summary', null, h('span', { class: 'proj-name' }, 'Properties')), propertyRows);
     properties.open = chosen.properties;
     const phases = STS.ui.phaseEditor({ get: () => P.get(chosen.projectile), save: keep });
     /** Everything that belongs to the chosen projectile, after another one is picked or it is reset. */
@@ -198,7 +215,7 @@
       nameInput.value = p.name; nameInput.disabled = p.standard;
       controls.forEach(c => c.show());
       phases.show(true);
-      showStats();
+      showType();
       showK();
       showActions();
     }

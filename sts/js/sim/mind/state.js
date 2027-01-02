@@ -102,7 +102,7 @@
       energy: o.energy, energyMax: o.energyMax, energyFraction: o.energyMax > 0 ? o.energy / o.energyMax : 0,
       strength: strengthOf(world, me, o), hullCost: hull.cost, cost: shipCost(o),
       dangerSmall: hull.dangerZone.small, dangerLarge: hull.dangerZone.large,
-      weaponMaxRange: Math.max(0, ...o.weapons.map(w => STS.data.weapons[w.type].maxRange)),
+      weaponMaxRange: Math.max(0, ...o.weapons.map(w => STS.rules.weaponDef(w).maxRange)),
       shotUsWithin: sec => foe && shot(sec, s => s.shooterId === o.id && s.targetId === me.id),
       shotAlliesWithin: sec => foe && shot(sec, s => s.shooterId === o.id && mate(s.targetId)),
       shotByAllies: sec => foe && shot(sec, s => s.targetId === o.id && mate(s.shooterId)) };

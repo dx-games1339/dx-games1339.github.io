@@ -591,13 +591,11 @@ void main() {
       look.place(s);
     }
 
-    /** The shot that triggers the bloom (ComponentHit reactor_bloom) has just been played: the bloom starts (if the condition event has not started it yet) and the reactor flashes.
+    /** The shot that triggers the bloom (ComponentHit reactor_bloom) has just been played: the bloom starts (if the condition event has not started it yet).
         Its blue ray is NOT made here: it is the ordinary damage ray of that shot (damageFx.marks with opts.blue), along the shot line through the hull. */
     function reactorHit(s) {
       if (!s || s.fxGone || s.d.removed || s.fxDis) return;
       const R = s.rx || startBloom(s); if (!R || R.consumed) return;
-      const c = shipCentre(s, new V3()), k = Kat(c);
-      kit.flashLight(c, B.color, 3.5, Math.max(12, 8 * k), 0.8, 1, true);
     }
 
     const _rp = new V3(), _rv = new V3();

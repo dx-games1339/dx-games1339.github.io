@@ -47,8 +47,9 @@
       return { key, input, node: h('label', null, v.label + ' (' + v.min + ' to ' + v.max + ')', input) };
     });
     const size = h('select', { onchange: () => change({ cls: Number(size.value) }) }, D.view.classes.names.map((n, i) => h('option', { value: String(i) }, n)));
-    const gear = STS.ui.createGearEditor({ add: id => change({ equipment: doc.equipment.concat(id) }),
-      remove: i => change({ equipment: doc.equipment.filter((_, k) => k !== i) }) });
+    const gear = STS.ui.createGearEditor({ add: (id, placement) => change({ equipment: doc.equipment.concat(id), placement }),
+      remove: i => { const keep = STS.rules.keptAfterRemoval(doc, doc.equipment, i, doc.placement), now = STS.rules.settledPlaces(doc, doc.equipment, doc.placement);
+        change({ equipment: keep.map(k => doc.equipment[k]), placement: keep.map(k => now[k]) }); } });
     const fields = Object.entries(B.STATS).map(([key, [lo, hi, label]]) => {
       const slot = key === 'exterior' || key === 'interior';
       const input = h('input', { type: 'number', min: String(lo), max: String(hi), step: 'any', onchange: () => {
@@ -80,12 +81,12 @@
       role.replaceChildren(...STS.fleet.readyRoles().map(r => h('option', { value: r.id }, r.name)));      // a loaded file may add roles
       nameIn.value = doc.name; role.value = doc.config.role; for (const v of values) v.input.value = STS.fleet.valueOf(doc.config, v.key); size.value = String(doc.cls); undo.disabled = !history.length;
       for (const f of fields) f.input.value = f.get();
-      const e = STS.rules.energyStats(doc, doc.equipment);
+      const e = STS.rules.energyStats(doc, doc.equipment, doc.placement);
       const total = doc.equipment.reduce((sum, id) => sum + D.equipment[id].cost, doc.cost);
       summary.replaceChildren(
         h('p', null, 'Total cost ' + total + '.'),
         h('p', null, STS.fleet.energyLine(e)));
-      gear.update(doc, doc.equipment);
+      gear.update(doc, doc.equipment, undefined, doc.placement);
     }
     refresh();
     return () => { Object.assign(store.loadout, { doc, history }); if (closePreview) closePreview(); };

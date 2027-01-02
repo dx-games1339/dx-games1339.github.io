@@ -25,7 +25,7 @@ void main() {
       if (group.visible) {
         group.position.copy(ctx.core).addScaledVector(ctx.dir, E.offset * ctx.path.unit);
         group.quaternion.setFromUnitVectors(X, ctx.dir); group.scale.setScalar(ctx.path.unit * E.scale);
-        mesh.position.x = E.ahead - E.radius + E.pulse * Math.sin(t * 9 + E.phase);
+        mesh.position.x = E.ahead - E.radius + E.pulse * Math.sin(t * E.swayRate + E.phase);
       }
       return !ctx.live && !(ctx.headAlpha > 0);
     }

@@ -147,7 +147,7 @@ void main() {
     const ast = STS.view.createAsteroids({ T, group: envGroup, soft: look.soft, hover: HOVER, ships, fx });
     fx.setObstacles(ast);
     let timed = null, timedMap = null;                             // scenario maps: timed effects
-    const fxApi = Object.assign({}, fx, { event(ev) { fx.event(ev); ast.event(ev); }, reset() { fx.reset(); ast.restore(); if (timed) timed.load(timedMap); } });   // the combat effects plus the environment looks, one entry point
+    const fxApi = Object.assign({}, fx, { reset() { fx.reset(); ast.restore(); if (timed) timed.load(timedMap); } });   // the combat effects plus the environment looks, one entry point
     const rig = STS.view.createCameraRig(T, camera, {
       map: () => map, size: () => ({ w: W, h: H }),
       followPos: id => { const s = ships.get(id); return s ? s.group.position.clone().setY(HOVER) : null; },

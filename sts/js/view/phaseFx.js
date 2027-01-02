@@ -3,10 +3,10 @@
    charge, and the travel part what rides on a flying shot. createBolts (lightning) and createLensStore (lens spheres) are shared by the latter two of one engine.
    Needs three.js (T). The particles and lights are the effects engine's own, handed in.
 
-   STS.view.createPhasePlayer({ T, spawn, flash, Kat, Kp, rndVec, rmK, smoke, emit, smokeRand, smokeScale }) -> { play(effects, ctx), travel(effects, ctx), step(dt), reset(), pending() }
+   STS.view.createPhasePlayer({ T, spawn, Kat, Kp, rndVec, rmK, smoke, emit, smokeRand, smokeScale }) -> { play(effects, ctx), travel(effects, ctx), step(dt), reset(), pending() }
      smoke(owner, on), emit(handle, fn)   the engine's smoke slots (setting maxSmokes): one slot per smoke effect;  smokeRand(c0, c1, r)   random puff colour
      smokeScale      the size of a whole smoke emitter (view.smoke.scale), for start positions; the pools scale sizes and speeds themselves
-     spawn, rndVec   the engine's particle pools;  flash(pos, color, amt, distance, seconds, curve, quick) its pooled lights
+     spawn, rndVec   the engine's particle pools
      Kat / Kp(pos, wp)   effect and particle scale at a point;  rmK() the share of particles to make (reduced motion)
      ctx = { dir: unit vector along the shot, pos(): where the effects are now (a fresh vector), speed: the shot's speed in u/s, wp: K limits, owner: the craft the smoke counts against }
      At a hit (Contact, Exit) also: normal(): the surface normal (halo offsets lie along it, particle distances are x K);  cap(capRef, k): the size factor of a halo with capRef;
@@ -43,6 +43,8 @@
   /** Size factor of a pulsing halo, t s after it appeared (1 without a pulse): from pulseMin up to 1 and back, `pulse` times a second. */
   const pulseOf = (E, t) => (E.pulse > 0 ? E.pulseMin + (1 - E.pulseMin) * (0.5 - 0.5 * Math.cos(6.2832 * E.pulse * t)) : 1);
   const TRAIL_POINTS = 160;
+  const HALO_TAIL = 0.35;                               // s a halo with an end opacity takes to go out after its duration
+  const SWEEP_STEPS = 64;                              // pieces a beam's path is laid in, each with its own strength
   const DRIFT_POINTS = 6;
   const JAGGED_POINTS = 1280;                          // a dissipating trail lays a point every kink, so it needs far more
   /** n places the aiming laser searches, as offsets { a, b } (tangents) across the line to the target, inside a cone of half-angle spreadDeg.
@@ -155,12 +157,22 @@ float othersAlpha() {
   const RAY_MIN_PX = 1.5;
 
   /** Energy streaming in towards `centre` and spiralling into it (port of the Arena's accumInflow).
-      it = { E, acc }; o = { centre, k: effect K, raw: 0 to 1 of the effect's own duration, ramp: share of the full rate, vel: added to every particle }.
+      it = { E, acc }; o = { centre, k: effect K, raw: 0 to 1 of the effect's own duration, ramp: share of the full rate, vel: added to every particle,
+      span: the duration in s, given before launch only: E.speedRamp then raises the speed of every particle, new and in flight, over it }.
       kit needs T, spawn, rndVec, rmK. */
   const INFLOW_MOST = 120;                            // particles of one effect in one frame, so that a long frame cannot flood the pool
+  const AT_ONCE = 1e-6;                               // s: a speed profile that only accelerates (fxMath.profDist) has no first leg to speak of
+  /** The speed-up of a particle born at share `s` of a phase of `span` s, whose speed grows evenly from 1x to `top` x over the phase.
+      way: s the particle would need at 1x -> { now: the factor at birth, life: s it needs, gain: factor per s, top }. */
+  function speedUp(top, s, span, way) {
+    const now = 1 + (top - 1) * s, gain = (top - 1) / span, left = span * (1 - s), ramped = now * left + 0.5 * gain * left * left;
+    const life = way < ramped ? (Math.sqrt(now * now + 2 * gain * way) - now) / gain : left + (way - ramped) / top;
+    return { now, life, gain, top };
+  }
   function inflow(kit, it, o, dt) {
     const E = it.E, T = kit.T, k = o.k, p = Math.pow(Math.min(1, Math.max(0, o.raw)), E.curve), at = end => 1 + (end - 1) * p;
     const rnd = r => 1 + r * (Math.random() * 2 - 1);
+    const ramped = o.span > 0 && E.speedRamp > 1, done = Math.min(1, Math.max(0, o.raw));
     it.acc = Math.min(INFLOW_MOST, it.acc + E.rate * at(E.endRate) * o.ramp * kit.rmK() * dt);
     while (it.acc >= 1) {
       it.acc -= 1;
@@ -169,11 +181,21 @@ float othersAlpha() {
       const swirl = new T.Vector3().crossVectors(dir, kit.rndVec()).normalize().multiplyScalar(sp * E.swirl * at(E.endSwirl) * rnd(E.randSwirl));
       const pos = o.centre.clone().addScaledVector(dir, d).addScaledVector(kit.rndVec(), E.randTarget * k), vel = dir.clone().multiplyScalar(-sp).add(swirl);
       if (o.vel) vel.add(o.vel);
-      const size = E.size * at(E.endPSize) * k * rnd(E.randSize), life = Math.max(0.15, (d - R * 0.85) / sp), op = E.opacity * at(E.endOpacity) * rnd(E.randOpacity);
+      const way = (d - R * 0.85) / sp, up = ramped ? speedUp(E.speedRamp, done, o.span, way) : null;
+      if (up) vel.multiplyScalar(up.now);
+      const size = E.size * at(E.endPSize) * k * rnd(E.randSize), life = Math.max(0.15, up ? up.life : way), op = E.opacity * at(E.endOpacity) * rnd(E.randOpacity);
       const color = new T.Color(E.color).lerp(new T.Color(E.colorEnd), p).lerp(new T.Color('#ffffff'), Math.random() * E.randWhite);
-      kit.spawn(pos, vel, size, size * E.sizeEnd, life, color, true, op, 0, 0);
+      // a ramped particle keeps its path and runs along it ever faster: the pool's speed profile, from the speed it is born with
+      let profile = [];
+      if (up) {
+        const v = Math.hypot(vel.x, vel.y, vel.z), per = v / up.now;
+        // born at top speed it must not accelerate: profDist ignores a cap that is not above the speed
+        const acc = up.top - up.now > 1e-3 ? per * up.gain : 0;
+        profile = [undefined, 0, 0, AT_ONCE, 0, 0, 0, 0, undefined, { t1: 0, vT: v, acc, cap: per * up.top }];
+      }
+      kit.spawn(pos, vel, size, size * E.sizeEnd, life, color, true, op, 0, 0, ...profile);
       const g = E.glow * at(E.endGlow);
-      if (g > 0) kit.spawn(pos, vel, size * g, size * E.sizeEnd * g, life, E.glowColor, true, op * E.glowOp, 0, 0);
+      if (g > 0) kit.spawn(pos, vel, size * g, size * E.sizeEnd * g, life, E.glowColor, true, op * E.glowOp, 0, 0, ...profile);
     }
   }
   const smooth = (a, b, x) => { const s = Math.min(1, Math.max(0, (x - a) / (b - a))); return s * s * (3 - 2 * s); };
@@ -388,7 +410,8 @@ float othersAlpha() {
       for (const f of flows) {
         const from = f.E.delay * o.scale, since = o.t - from;
         if (since < 0 || f.E.delay > o.stop) continue;
-        inflow(kit, f, { centre, k: o.k, raw: since / Math.max(0.05, o.time - from), ramp: f.E.ramp > 0 ? smooth(0, f.E.ramp, o.share) : 1 }, Math.min(dt, since));
+        const span = Math.max(0.05, o.time - from);
+        inflow(kit, f, { centre, k: o.k, raw: since / span, span, ramp: f.E.ramp > 0 ? smooth(0, f.E.ramp, o.share) : 1 }, Math.min(dt, since));
       }
       for (const s of storms) if (o.t >= s.E.delay * o.scale && !(s.E.delay > o.stop)) s.arcs.step({ pos: centre, k: o.k, dt, pre: true, share: o.share });
       if (waves.length) {
@@ -430,7 +453,7 @@ float othersAlpha() {
     let nH = 0, nR = 0, nC = 0, clock = 0, live = false;
     const comets = [];
     // effects that follow the flight (wake, bowwave, arcs, neck, plasmacore, wakesparks): pools by type, those in use, and the path they share
-    const MAKE = { wake: 'createWake', bowwave: 'createBowWave', arcs: 'createArcs', neck: 'createNeck', plasmacore: 'createPlasmaCore', wakesparks: 'createWakeSparks' };
+    const MAKE = { wake: 'createWake', bowwave: 'createBowWave', arcs: 'createArcs', neck: 'createNeck', plasmacore: 'createPlasmaCore', wakesparks: 'createWakeSparks', forks: 'createForks' };
     const pools = {}, flyers = [], counts = {}, HEAD_FADE = 0.25;
     let path = null, ctx = null, deadAt = -1;
     function flyer(E) {
@@ -442,7 +465,8 @@ float othersAlpha() {
     }
     /** Record where the shot is; the effects leave their things along the new stretch. */
     function follow(o) {
-      ctx.core.copy(o.core); ctx.dir.copy(o.dir); ctx.clock = clock; ctx.alpha = o.alpha;
+      ctx.core.copy(o.core); ctx.dir.copy(o.dir); ctx.clock = clock; ctx.alpha = o.alpha; ctx.density = o.density === undefined ? 1 : o.density;
+      ctx.reversed = !!o.reversed;               // a beam's path is laid from its far end back to the muzzle
       const seg = path.add(o.core, o.dir, clock, o.alpha, o.k);
       if (seg) for (const f of flyers) if (f.lay) f.lay(ctx, seg);
     }
@@ -588,6 +612,20 @@ float othersAlpha() {
       for (let i = 0; i < nR; i++) if (!trail(ribs[i], o)) gone = false;
       return gone;
     }
+    /** A beam: the whole way at once, so that everything is there, and of one age, when the shot leaves. It is laid from the far end
+        `to` back to the muzzle `from`: the effects' head is then at the muzzle, so their near-head shapes are there too.
+        strength(u), u = 0 at the muzzle to 1 at the far end: how strong, and how dense, what is left at that place is. Call stop() after. */
+    function sweep(o, from, to, strength) {
+      const at = new T.Vector3(), here = Object.assign({}, o, { pos: at, core: at, dir: from.clone().sub(to).normalize(), reversed: true });
+      for (let i = 0; i <= SWEEP_STEPS; i++) {
+        const u = 1 - i / SWEEP_STEPS;
+        at.lerpVectors(from, to, u); here.alpha = here.density = strength(u);
+        if (!i) { step(here, 0); continue; }             // the effects start here
+        if (flyers.length) follow(here);
+        for (let j = 0; j < nR; j++) lay(ribs[j], tailOf(ribs[j].E, here), clock, here.alpha);
+      }
+      step(here, 0);
+    }
     function close(o, dt) { if (flyers.length) follow(o); for (let i = 0; i < nR; i++) lay(ribs[i], tailOf(ribs[i].E, o), clock + dt, o.alpha); }
     function stop() {
       live = false; for (let i = 0; i < nH; i++) halos[i].spr.visible = false; for (const s of storms) s.arcs.stop();
@@ -610,7 +648,7 @@ float othersAlpha() {
       for (const k in pools) { for (const f of pools[k]) f.dispose(); pools[k].length = 0; }
       halos.length = 0; ribs.length = 0; comets.length = 0;
     }
-    return Object.freeze({ start, step, close, stop, clear, dispose });
+    return Object.freeze({ start, step, close, sweep, stop, clear, dispose });
   }
 
   // ---- light rays and expanding rings (reference rayFx, ringFx)
@@ -634,7 +672,7 @@ void main() {
   gl_FragColor = vec4((mix(uColor, vec3(1.0), uHot * a) * a * (0.3 + 0.7 * lead) + uColor * g * 0.5) * uA, 1.0);
 }`;
 
-  /** kit = { T, scene, camera, soft, rayTex(), Kat, rndVec, rmK, quality(), flash } */
+  /** kit = { T, scene, camera, soft, rayTex(), Kat, rndVec, rmK, quality() } */
   function createShapeFx(kit) {
     const T = kit.T, live = [], Z = new T.Vector3(0, 0, 1);
     let plane = null;
@@ -711,7 +749,6 @@ void main() {
       mesh.position.copy(at); mesh.scale.setScalar(E.radius * k / RING_PEAK); mesh.quaternion.setFromUnitVectors(Z, axis);
       mesh.frustumCulled = false; kit.scene.add(mesh); count.ring++;
       const time = Math.max(0.05, E.time), tail = E.op1 > 0 ? E.tail : 0, from = new T.Color(E.color), to = new T.Color(E.colorEnd);
-      if (E.light > 0 && !ctx.noLight) kit.flash(at.clone(), E.color, E.light * 6, E.lightSize * k, time, 1.6, false);
       let t = 0;
       add({
         step(dt) {
@@ -750,18 +787,18 @@ void main() {
       return dir.clone().multiplyScalar(Math.cos(a)).addScaledVector(perp, Math.sin(a));
     }
 
-    /** A timed halo: a glow disc, an optional inner white flash and an optional point light. */
+    /** A timed halo: a glow disc, an optional inner white flash (no effect of a projectile casts a point light). */
     function halo(E, ctx) {
       const at = ctx.pos(), k = kit.Kat(at, ctx.wp), time = Math.max(0.02, E.time), axis = axisOf(ctx);
       const d = E.size * k * (E.capRef > 0 && ctx.cap ? ctx.cap(E.capRef, k) : 1);      // capRef: shrunk to fit the hull face
       const pos = at.clone().addScaledVector(axis, E.offset * k);
       if (d > 0) {
-        kit.spawn(pos, ZERO, d * E.sizeFrom, d, time, E.color, true, E.opacity, 0, 0);
+        const end = Math.min(1, E.opEnd || 0), from = d * E.sizeFrom;
+        kit.spawn(pos, ZERO, from, d, time, E.color, true, E.opacity * (1 - end), 0, 0);
+        // An end opacity: a second disc of that strength, steady for the duration. The two add up, so the fade is straight from full to it;
+        // then a short tail, so that the halo does not vanish with a pop. Its size follows the first one's.
+        if (end > 0) kit.spawn(pos, ZERO, from, from + (d - from) * (time + HALO_TAIL) / time, time + HALO_TAIL, E.color, true, E.opacity * end, 0, 0, undefined, 0, 0, 0, time / (time + HALO_TAIL));
         if (E.inner > 0) kit.spawn(pos, ZERO, d * E.inner * E.innerFrom, d * E.inner, time * E.innerTime, '#fff2dc', true, E.opacity, 0, 0);
-      }
-      if (E.light > 0 && !ctx.noLight) {
-        const lit = E.lightShift ? at.clone().addScaledVector(axis, (E.offset + E.lightShift) * k) : pos;
-        kit.flash(lit, E.lightColor, E.light * 6, E.lightSize * k, time, E.lightCurve, E.lightMode === 'quick');
       }
     }
 
@@ -931,7 +968,7 @@ void main() {
       if (e.next === null) e.next = Math.min(flown, E.delay * ctx.speed);
       while (e.made < most && flown >= e.next) {
         const at = e.start.clone().addScaledVector(ctx.dir, e.next);
-        kit.shapes.ring(E, { noLight: true, wp: ctx.wp, pos: () => at.clone() }, dirOf(E, ctx).normalize(),
+        kit.shapes.ring(E, { wp: ctx.wp, pos: () => at.clone() }, dirOf(E, ctx).normalize(),
           E.follow ? () => (gone(ctx) ? null : ctx.pos()) : null);
         e.made++; e.next += E.every;
       }

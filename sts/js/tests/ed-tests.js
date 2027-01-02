@@ -147,14 +147,14 @@
   groups.push(onLegacy(({ g, t, eq, ED }) => {
     g('ED S06 c1/c2 weapons, shields and range accuracy');
     const W = () => STS.data.weapons, S = () => STS.data.shields, R = STS.rules;
-    // slots, cost, preferred, maximum, aim, cooldown, impact, preferred visibility, visibility gain, vRef, look
+    // slots, cost, preferred, maximum, aim, cooldown, impact, preferred visibility, visibility gain, look
     const D9 = {
-      c1_cannon: [1, 30, 200, 450, 10, 20, 25, 2000, 100, 225, 'small_cannon'], c1_medium_cannon: [1, 60, 150, 600, 10, 25, 90, 3400, 200, 275, 'medium_cannon'],
-      c1_large_cannon: [1, 50, 350, 700, 20, 50, 110, 3400, 350, 275, 'large_cannon'], c2_small_cannon: [1, 60, 150, 350, 3, 10, 100, 3100, 200, 225, 'small_cannon'],
-      c2_medium_cannon: [1, 80, 350, 750, 20, 50, 560, 8700, 500, 275, 'medium_cannon'], c2_large_cannon: [1, 250, 500, 1900, 32, 90, 700, 11000, 3500, 275, 'c3_artillery']
+      c1_cannon: [1, 30, 200, 450, 10, 20, 25, 2000, 100, 'small_cannon'], c1_medium_cannon: [1, 60, 150, 600, 10, 25, 90, 3400, 200, 'medium_cannon'],
+      c1_large_cannon: [1, 50, 350, 700, 20, 50, 110, 3400, 350, 'large_cannon'], c2_small_cannon: [1, 60, 150, 350, 3, 10, 100, 3100, 200, 'small_cannon'],
+      c2_medium_cannon: [1, 80, 350, 750, 20, 50, 560, 8700, 500, 'medium_cannon'], c2_large_cannon: [1, 250, 500, 1700, 20, 70, 700, 11000, 3500, 'c2_pulse_laser_copy']
     };
     for (const [id, row] of Object.entries(D9)) t(id + ' equals the D9 table', () => { const w = W()[id];
-      return eq(JSON.stringify([w.slots, w.cost, w.preferredRange, w.maxRange, w.aimTime, w.cooldown, w.impact, w.preferredVisibility, w.visibilityGain, w.vRef, w.look]), JSON.stringify(row)) === true && w.aimVariation === 0.25; });
+      return eq(JSON.stringify([w.slots, w.cost, w.preferredRange, w.maxRange, w.aimTime, w.cooldown, w.impact, w.preferredVisibility, w.visibilityGain, w.look]), JSON.stringify(row)) === true && w.aimVariation === 0.25; });
     t('the two shields equal the D9 table', () => eq(JSON.stringify(['c1_shield', 'c2_shield'].map(i => [S()[i].slots, S()[i].cost, S()[i].integrity])), '[[2,40,120],[5,300,600]]'));
     for (const id of Object.keys(D9)) t(id + ': 100% at preferred range, 50% halfway, 0 at maximum', () => { const w = W()[id];
       const got = [w.preferredRange, (w.preferredRange + w.maxRange) / 2, w.maxRange].map(d => R.rangeAccuracy(d, w)); return eq(got.join(), '100,50,0'); });
@@ -172,14 +172,14 @@
   groups.push(({ g, t, eq, ED }) => {
     g('ED S07 old hull and parts retired');
     const D = () => STS.data, ids = o => Object.keys(o).sort().join();
-    const HULLS = 'bastion,firefly,raptor';
-    const PARTS = 'c1_cannon,c1_large_cannon,c1_medium_cannon,c1_shield,c2_large_cannon,c2_medium_cannon,c2_shield,c2_small_cannon';
-    t('the product data holds exactly the three hulls', () => eq(ids(D().hulls), HULLS));
+    const HULLS = 'bastion,firefly,raptor,stegadon';
+    const PARTS = 'c1_cannon,c1_large_cannon,c1_medium_cannon,c1_shield,c2_large_cannon,c2_medium_cannon,c2_pulse_laser,c2_shield,c2_small_cannon,c3_chaingun,c3_large_cannon,c3_medium_cannon,c3_shield';
+    t('the product data holds exactly the four hulls', () => eq(ids(D().hulls), HULLS));
     t('the product data holds exactly the D9 weapons and shields', () => eq(ids(Object.assign({}, D().weapons, D().shields)), PARTS));
     t('the deploy data names only parts and hulls that exist', () => { const d = D().deploy, hulls = d.aiPlaceholder.craft.map(c => c.hull).concat(d.previewHulls, Object.keys(d.ai.hullWeights));
       const parts = d.aiPlaceholder.craft.flatMap(c => c.equipment);
       return (hulls.every(h => D().hulls[h]) && parts.every(p => D().equipment[p])) || 'unknown id'; });
-    t('AI fleets for 20 seeds are legal and use all three hulls', () => { const fs = Array.from({ length: 20 }, (_, i) => STS.ai.buildFleet(i + 1, 3000));
+    t('AI fleets for 20 seeds are legal and use all four hulls', () => { const fs = Array.from({ length: 20 }, (_, i) => STS.ai.buildFleet(i + 1, 3000));
       return (fs.every(f => STS.rules.validateFleet(f, 3000).ok) && [...new Set(fs.flat().map(c => c.hull))].sort().join() === HULLS) || 'bad fleets'; });
     t('the test fixture adds the old ids and takes them away again', () => { STS.tests.legacyData(); const on = !!(D().hulls.mole && D().equipment.small_cannon); STS.tests.productData(); return on && !D().hulls.mole && !D().equipment.small_cannon; });
 

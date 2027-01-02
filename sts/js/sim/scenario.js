@@ -42,6 +42,7 @@
       const craft = { id: owner + '-' + craftId, craftId, owner, team, rosterIndex: n - 1,
         hull: ship.hull, equipment: ship.equipment.slice(), config: STS.fleet.copyConfig(ship.config),
         x: ship.x, y: ship.y, heading: ship.heading * Math.PI / 180, placeholder: false };
+      if (ship.placement) craft.placement = ship.placement.slice();
       if (ship.weaponGroups) craft.weaponGroups = ship.weaponGroups.slice();
       if (ship.loadout) craft.hullDef = hullOfLoadout(ship.loadout);
       cost[team] += (craft.hullDef || STS.data.hulls[ship.hull]).cost + ship.equipment.reduce((sum, id) => sum + STS.data.equipment[id].cost, 0);

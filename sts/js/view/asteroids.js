@@ -437,7 +437,6 @@
       if (enter && (a.cls === 'S' || a.cls === 'M')) {               // small and medium also: one yellow flash
         const k = fx.kappa(E, false, wp), m = a.cls === 'M' ? 2 : 1, F = wp.rockFlash, size = F.size * 0.4 * m * k;
         fx.spawn(E.clone().addScaledVector(r.nIn, 0.08 * k), new V3(), size * F.sizeFrom, size, 0.2, HT.flash, true, 1, 0, 0);
-        fx.flash(E.clone().addScaledVector(r.nIn, 0.7 * k), HT.flash, F.light * 0.5 * m * 6, 10 * k, 0.2);
       }
       if (a.cls === 'S') return;
       if (enter) { fx.rockImpact(s.weapon, E, r.nIn, null, null, s.dir, true, false, field, shot); addMark(a, E, r.nIn, rockHeat(wp.entry, 'contact'), fx.kappa(E, false, wp)); }
@@ -611,6 +610,31 @@
     function source(id, x, y) { const s = ships.get(id); return { c: new V3(x, HOVER + (s ? s.cy : 0), -y), Rb: s ? s.Rb : 10 }; }
     function addShot(s) { if (fields.length) shots.push({ id: s.id, start: s.start, dir: s.dir, len: s.len, t0: s.t0, flight: s.flight, done: 0, weapon: s.type, impact: s.impact, projectile: s.projectile || null, wp: STS.view.fxMath.weaponLook(s.type, s.projectile) }); }
     const cancel = id => { shots = shots.filter(s => s.id !== id); };
+    /** A laser beam { id, start, dir, len, stops, type, impact, projectile }: every rock on it, at once. stops: the first rock ends the
+        beam, gets the contact effect and disintegrates (unless the projectile's asteroid impact is 'none'). Otherwise each rock takes the
+        projectile's asteroid impact. -> how far the beam gets. */
+    function beam(s) {
+      const found = [], w = new V3();
+      for (const f of fields) for (const a of f.rocks) {
+        if (a.gone || a.born === s.id) continue;
+        w.set(a.x + a.ox - s.start.x, a.y + a.oy - s.start.y, a.z + a.oz - s.start.z);
+        const u = clamp(w.dot(s.dir), 0, s.len);
+        if (w.addScaledVector(s.dir, -u).lengthSq() > a.rb * a.rb) continue;
+        const r = hit(a, s.start, s.dir);
+        if (r && r.tIn > 0 && r.tIn < s.len) found.push({ a, r, f });
+      }
+      found.sort((p, q) => p.r.tIn - q.r.tIn);
+      const shot = Object.assign({}, s, { weapon: s.type, wp: STS.view.fxMath.weaponLook(s.type, s.projectile) });
+      if (s.stops && !(s.projectile && s.projectile.asteroidImpact === 'none')) {
+        if (!found.length) return s.len;
+        const { a, r, f } = found[0], E = s.start.clone().addScaledVector(s.dir, r.tIn);
+        fx.rockImpact(s.type, E, r.nIn, null, null, s.dir, true, false, f, s.projectile);
+        a.gone = true; dissolve([a], E);
+        return r.tIn;
+      }
+      for (const { a, r, f } of found) if (!a.gone) impact(a, shot, r, true, r.tOut < s.len, f);
+      return s.len;
+    }
     /** For the miss rays: count(d, L) = the rocks the ray from `start` (unit d, length L) crosses. Only rocks within the cone's reach are kept. */
     function counter(start, axis, far, spreadDeg) {
       const tan = Math.tan(Math.min(89, spreadDeg) * Math.PI / 180) * 1.05, near = [], w = new V3();
@@ -628,15 +652,14 @@
         return n + (r && r.tOut > 0 && r.tIn < L ? 1 : 0);
       }, 0);
     }
-    function event(ev) {
-      if (!fields.length) return;
-      if (ev.type === 'CraftExploded') { queue.push({ time: ev.time, ev, src: source(ev.craftId, ev.x, ev.y) }); queue.sort((a, b) => a.time - b.time); }     // shots: effects.js reports their paths through addShot
-    }
+    /** A craft's explosion (the CraftExploded event) as it is shown: effects.js calls this when it starts the explosion, which for one
+        caused by a shot is when the drawn shot arrives, not when the event does. */
+    function explode(ev) { if (fields.length) blast(ev, source(ev.craftId, ev.x, ev.y)); }
 
     function frame(now, dt) {
       if (now !== null) {
         clock = now;
-        while (queue.length && queue[0].time <= now + 1e-9) { const q = queue.shift(); if (q.list) dissolve(q.list, q.C, true); else blast(q.ev, q.src); }
+        while (queue.length && queue[0].time <= now + 1e-9) { const q = queue.shift(); dissolve(q.list, q.C, true); }
         stepShots(now);
       }
       if (dt <= 0 || !fields.length) return;
@@ -651,7 +674,7 @@
     const rocks = () => fields.flatMap(f => f.rocks.filter(a => !a.gone).map(a => ({ x: a.x + a.ox, y: -(a.z + a.oz), size: Math.max(a.dims.x, a.dims.y, a.dims.z) })));
     /** A battle restart: forget running effects and put every rock back. */
     function dispose() { clear(); rockMat.dispose(); iceMat.dispose(); haloMat.dispose(); iceEnv.dispose(); disc.dispose(); }
-    return { forceWave, shatterSample, restoreField, wave, build, restore, addShot, cancel, counter, event, frame, remove, rocks, dispose };
+    return { forceWave, shatterSample, restoreField, wave, build, restore, addShot, beam, cancel, counter, explode, frame, remove, rocks, dispose };
   }
   STS.view.createAsteroids = createAsteroids;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

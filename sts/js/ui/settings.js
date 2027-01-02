@@ -1,4 +1,4 @@
-/* Settings (#/settings, main menu): debug mode, frame rate cap, map grid. A change applies and is saved at once (js/core/settings.js). */
+/* Settings (#/settings, main menu): debug mode, frame rate cap, map grid, clearing the storage. A change applies and is saved at once (js/core/settings.js). */
 (function () {
   'use strict';
   const { h } = STS.ui;
@@ -56,6 +56,14 @@
           h('button', { type: 'button', class: 'btn', onclick: () => rows.forEach(r => { store(r.key, null); r.show(); }) }, reset));
       };
 
+      // Everything saved goes, and the reload drops what is only in memory.
+      const clearAll = () => {
+        if (!window.confirm('Clear storage? Settings, the chosen game balance and all unsaved work are lost, and the game reloads as on a first visit. This cannot be undone.')) return;
+        if (!STS.clearStorage()) { window.alert('The browser did not allow the storage to be cleared.'); return; }
+        location.hash = '#/menu';
+        location.reload();
+      };
+
       el.append(h('header', { class: 'ctor-head' }, h('a', { class: 'btn btn-link', href: '#/menu' }, 'Back'), h('h1', null, 'Settings')),
         h('div', { class: 'ctor-body' }, h('div', { class: 'ctor-panel settings-list' },
           h('div', null, check('underConstruction', 'Options under construction'), hint('set-underConstruction-hint', 'Enables the unfinished main menu options: Launch Match, Glossary and 3D Testing Scene.')),
@@ -81,9 +89,11 @@
           h('div', null, h('div', { class: 'ctl' }, h('label', { for: 'set-targetArrowOpacity' }, 'Targeting arrows opacity'), h('div', null, opacity, ' ', opacityOut))),
           h('div', null, h('div', { class: 'ctl' }, h('label', { for: 'set-ringOpacity' }, 'Ship circle opacity'), h('div', null, ring, ' ', ringOut)), hint('set-ringOpacity-hint', 'The flat circle around every ship. 0% hides it; the circle of the chosen ship stays.')),
           h('div', null, check('idRays', 'Show identification rays'), hint('set-idRays-hint', 'A vertical team-coloured ray on every craft.')),
-          h('div', null, check('halos', 'Show ship halos'), hint('set-halos-hint', 'A soft team-coloured glow around every craft.'))),
+          h('div', null, check('halos', 'Show ship halos'), hint('set-halos-hint', 'A soft team-coloured glow around every craft.')),
           tuneGroup('Identification ray settings', STS.view.fxControls.rays, 'Reset ray settings'),
-          tuneGroup('Ship outline settings', STS.view.fxControls.halos, 'Reset outline settings')));
+          tuneGroup('Ship outline settings', STS.view.fxControls.halos, 'Reset outline settings'),
+          h('div', null, h('button', { type: 'button', class: 'btn btn-danger', id: 'set-clearStorage', 'aria-describedby': 'set-clearStorage-hint', onclick: clearAll }, 'Clear storage'),
+            hint('set-clearStorage-hint', 'Erases everything this game has saved in the browser and reloads it. Files you downloaded are not touched.')))));
     }
   });
 })();

@@ -191,7 +191,7 @@
       const nodes = devices.map(({ o, m }) => {
         let card = cards.get(m.id);
         if (!card) cards.set(m.id, card = makeCard(m.id));
-        const def = () => defOf(m.kind, types.get(m.id)), name = def().name;
+        const gun = c.weapons.find(w => w.id === m.id), def = () => gun ? STS.rules.weaponDef(gun) : defOf(m.kind, types.get(m.id)), name = def().name;
         card.el.dataset.stripe = STS.ui.groupStripe(Number(m.group.slice(1)));
         text(card.group, m.group);
         text(card.target, o.target === null ? '' : '\u2192 ' + o.target);

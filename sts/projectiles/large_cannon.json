@@ -53,13 +53,7 @@
         "capRef": 0,
         "pulse": 0,
         "pulseMin": 0.5,
-        "tint": 0,
-        "light": 0,
-        "lightSize": 20,
-        "lightCurve": 1.6,
-        "lightColor": "#ffffff",
-        "lightMode": "timed",
-        "lightShift": 0
+        "tint": 0
       },
       {
         "type": "halo",
@@ -78,13 +72,7 @@
         "capRef": 0,
         "pulse": 0,
         "pulseMin": 0.5,
-        "tint": 0,
-        "light": 2.8,
-        "lightSize": 11,
-        "lightCurve": 1.5,
-        "lightColor": "#ffffff",
-        "lightMode": "timed",
-        "lightShift": 0
+        "tint": 0
       },
       {
         "type": "smoke",
@@ -139,13 +127,7 @@
         "capRef": 0,
         "pulse": 0,
         "pulseMin": 0.5,
-        "tint": 0,
-        "light": 0,
-        "lightSize": 20,
-        "lightCurve": 1.6,
-        "lightColor": "#ffffff",
-        "lightMode": "timed",
-        "lightShift": 0
+        "tint": 0
       },
       {
         "type": "ribbon",
@@ -225,13 +207,7 @@
         "capRef": 0,
         "pulse": 0,
         "pulseMin": 0.5,
-        "tint": 0,
-        "light": 1.2,
-        "lightSize": 10,
-        "lightCurve": 1,
-        "lightColor": "#ffff00",
-        "lightMode": "quick",
-        "lightShift": 0.62
+        "tint": 0
       },
       {
         "type": "heat",
@@ -349,13 +325,7 @@
         "capRef": 1.44,
         "pulse": 0,
         "pulseMin": 0.5,
-        "tint": 0,
-        "light": 0,
-        "lightSize": 20,
-        "lightCurve": 1.6,
-        "lightColor": "#ffffff",
-        "lightMode": "timed",
-        "lightShift": 0
+        "tint": 0
       },
       {
         "type": "smoke",

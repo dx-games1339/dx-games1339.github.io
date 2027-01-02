@@ -12,12 +12,12 @@
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
 
-  const LABELS = { look: 'Projectile', speed: 'Speed (units/s)', speedBase: 'Projectile speed (decides the hit time)', modelScale: 'Size (cuboid scale)', cuboids: 'Number of cuboids', explosionScaling: 'Explosion scaling', chargeTime: 'Charge time (s)', chargeRate: 'Charge energy (per s)' };
+  const LABELS = { look: 'Projectile', speed: 'Speed (units/s)', speedBase: 'Projectile speed (decides the hit time; 0 = instant)', modelScale: 'Size (cuboid scale)', cuboids: 'Number of cuboids', explosionScaling: 'Explosion scaling', chargeTime: 'Charge time (s)', chargeRate: 'Charge energy (per s)' };
   Object.assign(LABELS, { deploySpeed: 'Deployment speed (points per cycle)', space: 'Space (hull points)', cycle: 'Cycle (s)', energyRate: 'Energy per second working' });
   Object.assign(LABELS, { missRays: 'Miss rays (0 = off)', missSpread: 'Miss spread cone (half-angle, °)' });
   const BOUNDS = { missRays: 64, missSpread: 30, chargeRate: 100 };   // slider tops (reference editor), by key
   const words = k => { if (LABELS[k]) return LABELS[k]; const t = String(k).replace(/_/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2'); return t.charAt(0).toUpperCase() + t.slice(1); };
-  const LOCKED = /^(id|type|zone|kind|key)$/;                     // the file rules refuse to change these (data/balance.js)
+  const LOCKED = /^(id|type|zone|kind|key|effect)$/;                     // the file rules refuse to change these (data/balance.js)
   const WHOLE = /^(missRays|slots|exterior|interior|cost|N|cells|pieces|puffs|pool|sprites|maxFleet|maxStepsPerFrame|zoneRays|maxDecals|maxHoles)$|[cC]ount$|Cells$|Pieces$/;
 
   /* The categories of the item list. Each item is [name, object holding it, key, built-in object holding it, card summary]. */
@@ -38,9 +38,10 @@
     };
     return {
       'Hulls': pick('combat.hulls', named, v => `Cost ${v.cost}, integrity ${v.integrity}, speed ${v.speed}, turn time ${v.turnTime} s, slots ${v.slots.exterior} ext / ${v.slots.interior} int, visibility ${v.visibility}, size ×${v.modelScale}, ${v.cuboids} cuboids, explosion ×${v.explosionScaling}`),
-      'Weapons': pick('combat.weapons', named, v => `Cost ${v.cost}, impact ${v.impact}, cooldown ${v.cooldown} s${v.chargeTime > 0 ? `, charge ${v.chargeTime} s` : ''}, range ${v.maxRange}, shot speed ${v.speedBase}`),
+      'Weapons': pick('combat.weapons', named, v => `Cost ${v.cost}, impact ${v.impact}, cooldown ${v.cooldown} s${v.chargeTime > 0 ? `, charge ${v.chargeTime} s` : ''}, range ${v.maxRange}, shot speed ${v.speedBase || 'instant'}`),
       'Shields': pick('combat.shields', named, v => `Cost ${v.cost}, integrity ${v.integrity}, slots ${v.slots}`),
-      'Engineering components': pick('combat.modules', named, v => `Cost ${v.cost}, slots ${v.slots}, capacity ${v.energyMax}, generation ${v.generation}/s`),
+      'Engineering components': [...pick('combat.modules', named, v => `Cost ${v.cost}, slots ${v.slots}, capacity ${v.energyMax}, generation ${v.generation}/s`),
+        ...pick('combat.sockets', named, v => `Cost ${v.cost}, slots ${v.slots}, gives ${v.gives.slots} exterior, upkeep ${v.energyUpkeep}/s`)],
       'Civilian devices': pick('combat.devices', named, v => v.kind === 'hangar'
         ? `Cost ${v.cost}, slots ${v.split.exterior} ext + ${v.split.interior} int, range ${v.range}, speed ${v.deploySpeed}, space ${v.space}, cycle ${v.cycle} s, energy ${v.energyRate}/s working`
         : `Cost ${v.cost}, slots ${v.slots}, transfer ${v.transferRate}/s, range ${v.range}`),
@@ -79,7 +80,7 @@
         const c = h('input', { type: 'color', 'aria-label': aria, oninput: () => set(parseInt(c.value.slice(1), 16)) }); c.value = '#' + v.toString(16).padStart(6, '0'); return row(c);
       }
       const whole = Number.isInteger(def) && (WHOLE.test(label) || key === 'missRays');
-      const size = Math.abs(def), top = key === 'chargeTime' && 'chargeRate' in obj ? 60 : BOUNDS[key];   // a weapon's, not the bloom's
+      const size = Math.abs(def), top = key === 'chargeTime' && 'chargeRate' in obj ? 60 : key === 'speedBase' && def === 0 ? 1000 : BOUNDS[key];   // a weapon's, not the bloom's
       const max = top ? top : size === 0 ? (whole ? 10 : 1) : size < 1 ? 1 : Math.ceil(size * 2), min = def < 0 ? -max : 0;   // slider bounds follow the built-in value
       const fixed = STS.balance.RANGES[key];                                   // craft shape settings have set ends
       const range = h('input', { type: 'range', min: fixed ? fixed[0] : min, max: fixed ? fixed[1] : max, step: key === 'modelScale' || key === 'explosionScaling' ? 0.05 : whole || fixed ? 1 : (max - min) / 1000, 'aria-label': aria });

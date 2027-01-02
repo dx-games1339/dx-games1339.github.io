@@ -7,6 +7,7 @@
    STS.ui.phaseEditor({ get() -> the chosen projectile, save(projectile) -> saved? }) -> { el, show(fresh) }
    The five phases one below another, each a collapsible list of effects: add, remove, reorder, duplicate, and one row for every setting
    that does something in that phase (STS.projectileFormat.rowsFor). It holds no projectile of its own.
+   Above the effects of each phase is its Group settings block (projectileFormat.GROUP_ROWS), with a reset.
    show(fresh) draws it again from get(); fresh: another projectile, so every effect is folded. */
 (function () {
   'use strict';
@@ -70,13 +71,38 @@
   const NOTES = {
     pre: 'Played at the muzzle. It starts this long before the shot (but not before the charge starts) and lasts this long; delays count from its start.',
     launch: 'Played at the muzzle when the shot leaves.',
-    travel: 'Drawn while the shot flies.',
+    travel: 'Drawn while the shot flies. With a Laser beam core it is all laid along the beam at once, strongest at the muzzle; halos, particles and smoke of this phase are not drawn then (use Launch).',
     contact: 'Played where the shot gets into a hull or a rock. To see it, set Outcome (Fire tab) to Hull entry or Entry and exit.',
     exit: 'Played where the shot comes out. To see it, set Outcome (Fire tab) to Entry and exit.'
   };
 
   STS.ui.phaseEditor = ({ get, save }) => {
     const F = STS.projectileFormat;
+
+    /** One set of adjustments for every effect of a phase. The effects' own rows keep showing their own values. */
+    function groupBlock(phase) {
+      const key = phase.key;
+      const value = r => { const g = (get().groups || {})[key]; return g && g[r.key] !== undefined ? g[r.key] : r.def; };
+      const rows = F.GROUP_ROWS.map(r => row(r, 'proj-g-' + key + '-' + r.key, () => value(r), v => {
+        const p = get();
+        p.groups = Object.assign({}, p.groups);
+        p.groups[key] = Object.assign({}, p.groups[key], { [r.key]: v });
+        save(p);
+      }));
+      const show = () => rows.forEach(c => c.show());
+      const reset = h('button', { type: 'button', class: 'btn btn-sm', 'aria-label': 'Reset group settings of ' + phase.name, onclick: () => {
+        const p = get();
+        if (!p.groups || !p.groups[key]) return;
+        delete p.groups[key];
+        if (save(p)) show();
+      } }, 'Reset group settings');
+      const about = 'Adjusts every effect of this phase at once, on top of each effect\u2019s own settings, which stay as they are. Damage marks keep their colour and size, and asteroid impacts are not changed.';
+      const el = h('details', { class: 'proj-effect', 'data-group': key, ontoggle: () => { phaseOpen['group-' + key] = el.open; } },
+        h('summary', null, h('span', { class: 'proj-name' }, 'Group settings'), info('group settings', about)),
+        h('div', { class: 'proj-rows' }, rows.map(c => c.el), h('div', { class: 'proj-actions' }, reset)));
+      el.open = !!phaseOpen['group-' + key];
+      return { el, show };
+    }
 
     function section(phase) {
       const key = phase.key;
@@ -128,6 +154,7 @@
         (target ? target.querySelector(op === 'add' || op === 'remove' ? 'summary' : '[data-op="' + op + '"]') : typeSelect).focus();
       }
 
+      const groups = groupBlock(phase);
       const count = h('span', { class: 'proj-count' });
       const effects = h('div', { class: 'proj-effects' });
       const types = F.typesFor(key);
@@ -149,6 +176,7 @@
       function draw() {
         const list = listOf();
         if (lead) lead.show();
+        groups.show();
         count.textContent = '(' + list.length + ')';
         addButton.setAttribute('aria-disabled', String(list.length >= F.MAX_EFFECTS));
         effects.replaceChildren(...list.map(item));
@@ -156,7 +184,7 @@
 
       const el = h('details', { class: 'proj-section', 'data-phase': key, ontoggle: () => { phaseOpen[key] = el.open; } },
         h('summary', null, h('span', { class: 'proj-name' }, phase.name), count, info(phase.name, about)),
-        lead && lead.el, effects, h('div', { class: 'proj-add' }, typeSelect, addButton));
+        lead && lead.el, groups.el, effects, h('div', { class: 'proj-add' }, typeSelect, addButton));
       el.open = !!phaseOpen[key];
       return { el, show(fresh) { if (fresh) open = new Set(); draw(); } };
     }

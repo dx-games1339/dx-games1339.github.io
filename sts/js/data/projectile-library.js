@@ -38,7 +38,7 @@
         fx('launch', 'smoke', { count: 18, motion: 'target', speed: 33.75, dist: 20, cone: 20, fade: 4, size: 1.2 })],
       travel: [fx('travel', 'halo', { color: '#ff8a5a', size: 2.5, offset: 0.3, opacity: 0.6, tint: 0.2 }), fx('travel', 'ribbon'),
         fx('travel', 'smokelight', { color: '#ff8a5a' })],
-      contact: [fx('contact', 'halo', { color: '#fff3d6', size: 6, sizeFrom: 0.3, opacity: 1, offset: 0.08, time: 0.2, light: 1.2, lightSize: 10, lightCurve: 1, lightColor: '#ff6a4d' }),
+      contact: [fx('contact', 'halo', { color: '#fff3d6', size: 6, sizeFrom: 0.3, opacity: 1, offset: 0.08, time: 0.2 }),
         fx('contact', 'smoke', { count: 20, size: 1.5, speed: 1.5, cone: 85, fade: 1.4, color: '#959ba5', color2: '#959ba5' }), fx('contact', 'heat'), fx('contact', 'hole')],
       exit: [fx('exit', 'particles', { count: 50, speed: 14, cone: 20, fade: 1.8, size: 0.4, color: '#ff8a5a' }),
         fx('exit', 'halo', { color: '#ff2a00', size: 7, sizeFrom: 0.6, opacity: 1, offset: 0.06, time: 1.5, inner: 0.55 }), fx('exit', 'heat'), fx('exit', 'hole')]

@@ -172,7 +172,7 @@
   const turnRate = hull => Math.PI / turnTime(hull);
   const jumpSpeed = () => R().movement.jumpSpeed;
   /** The logical speed of a weapon's shot: it alone decides when the shot hits. What is seen: view/fxMath.visualSpeed. */
-  const shotSpeed = weapon => Math.max(1, weapon.speedBase);
+  const shotSpeed = weapon => (weapon.speedBase === 0 ? Infinity : Math.max(1, weapon.speedBase));      // 0 = instant (a laser)
   const jumpRange = (hull, diagonal) => hull.jump.rangeFrac * diagonal;
   const directTime = (hull, dist) => dist / directSpeed(hull);
   const jumpTime = (hull, dist) => hull.jump.prepTime + dist / jumpSpeed();
@@ -194,8 +194,14 @@
       can (a subset sum), which leaves the most interior room, so whatever can fit does fit.
       -> { zones: [zone per id ('split' for a split item), null for an unknown id], used: { exterior, interior }, fits }.
       A used count exceeds the hull's when the equipment does not fit. */
-  function placeSlots(hullId, ids) {
-    const cap = hullOf(hullId).slots, list = (ids || []).map(id => D().equipment[id] || null), reach = new Map([[0, []]]);
+  function placeSlots(hullId, ids, chosen) {
+    const list = (ids || []).map(id => D().equipment[id] || null), reach = new Map([[0, []]]);
+    const cap = Object.assign({}, hullOf(hullId).slots), pools = {};      // pools: slots with an effect, by effect, in install order
+    for (const e of list) if (e && e.gives) {
+      cap.exterior += e.gives.slots;
+      if (e.gives.effect) pools[e.gives.effect] = (pools[e.gives.effect] || 0) + e.gives.slots;
+    }
+    if (Object.keys(pools).length || (chosen && chosen.some(Boolean))) return placeInSockets(list, cap, pools, chosen || []);
     const fixed = splitSlots(list), room = cap.exterior - fixed.exterior;
     list.forEach((e, i) => {
       if (!e || e.zone !== 'any') return;
@@ -209,13 +215,100 @@
       used[z] += e.slots;
       return z;
     });
-    return { zones, used, fits: used.exterior <= cap.exterior && used.interior <= cap.interior };
+    return { zones, socks: list.map(() => null), cap, used, fits: used.exterior <= cap.exterior && used.interior <= cap.interior };
+  }
+  /** placeSlots with effect pools: a search in which every item sits wholly in one pool, in the plain exterior or inside.
+      Weapons try the effect pools first, everything else the plain exterior first. */
+  function placeInSockets(list, cap, pools, chosen) {   // chosen: the player's pick per item; none = automatic
+    const names = Object.keys(pools), free = Object.assign({}, pools), dead = new Set();
+    free.exterior = cap.exterior - names.reduce((s, k) => s + pools[k], 0);
+    free.interior = cap.interior - list.reduce((s, e) => s + (!e ? 0 : e.zone === 'interior' ? e.slots : e.zone === 'split' ? e.split.interior : 0), 0);
+    const pick = [];
+    const go = i => {
+      if (i === list.length) return true;
+      const e = list[i];
+      if (!e || e.zone === 'interior') return go(i + 1);
+      const key = i + ':' + Object.values(free).join();
+      if (dead.has(key)) return false;
+      const split = e.zone === 'split', n = split ? e.split.exterior : e.slots;
+      const order = e.type === 'weapon' ? names.concat('exterior') : ['exterior'].concat(names);
+      for (const p of chosen[i] ? [chosen[i]] : split ? order : order.concat('interior')) {
+        if (!(free[p] >= n) || (split && p === 'interior')) continue;
+        free[p] -= n; pick[i] = p;
+        if (go(i + 1)) return true;
+        free[p] += n;
+      }
+      dead.add(key);
+      return false;
+    };
+    const fits = go(0) && free.interior >= 0 && free.exterior >= 0, used = { exterior: 0, interior: 0 };
+    const socks = list.map((e, i) => fits && names.includes(pick[i]) ? pick[i] : null);
+    const zones = list.map((e, i) => {
+      if (!e) return null;
+      if (e.zone === 'split') { used.exterior += e.split.exterior; used.interior += e.split.interior; return 'split'; }
+      const z = e.zone === 'interior' || pick[i] === 'interior' || !fits ? 'interior' : 'exterior';
+      used[z] += e.slots;
+      return z;
+    });
+    return { zones, socks, cap, used, fits };
+  }
+  /** Indices of the equipment that stays when item `index` is uninstalled. With a socket its slots go too, and what no longer
+      fits in that pool goes with them, last installed first. */
+  function keptAfterRemoval(hullId, ids, index, chosen) {
+    const kept = ids.map((id, i) => i).filter(i => i !== index), gone = D().equipment[ids[index]];
+    if (!gone || !gone.gives) return kept;
+    const effect = gone.gives.effect || null, before = placeSlots(hullId, ids, chosen);
+    const size = i => { const e = D().equipment[ids[i]]; return e.zone === 'split' ? e.split.exterior : e.slots; };
+    const users = kept.filter(i => before.socks[i] === effect && before.zones[i] !== 'interior');
+    const count = e => e && e.gives && (e.gives.effect || null) === effect ? e.gives.slots : 0;
+    let room = kept.reduce((s, i) => s + count(D().equipment[ids[i]]), effect ? 0 : hullOf(hullId).slots.exterior);
+    let used = users.reduce((s, i) => s + size(i), 0);
+    const out = new Set();
+    while (used > room && users.length) { const i = users.pop(); out.add(i); used -= size(i); }
+    return kept.filter(i => !out.has(i));
+  }
+  /** Where each item sits now: 'exterior', 'interior' or the effect of a socket pool. Saved as `placement`, so nothing moves later. */
+  function settledPlaces(hullId, ids, chosen) {
+    const p = placeSlots(hullId, ids, chosen);
+    return p.zones.map((z, i) => p.socks[i] || (z === 'split' ? 'exterior' : z));
+  }
+  /** The places a new item can go without moving what is installed. */
+  function slotOptions(hullId, ids, chosen, id) {
+    const e = D().equipment[id], now = settledPlaces(hullId, ids, chosen);
+    const effects = ids.map(k => D().equipment[k]).filter(k => k && k.gives && k.gives.effect).map(k => k.gives.effect);
+    const all = e.zone === 'interior' ? ['interior'] : ['exterior', ...new Set(effects)].concat(e.zone === 'split' ? [] : 'interior');
+    return all.filter(p => placeSlots(hullId, ids.concat(id), now.concat(p)).fits);
+  }
+  const placeName = p => p === 'interior' ? 'Interior' : p === 'exterior' ? 'Exterior' : 'Exterior (' + D().socketEffects[p].name.replace(/ socket$/i, '') + ')';
+  /** Slot counts as shown when fitting: plain exterior, one row per socket effect, interior. [{ key, name, size, used }] */
+  function slotRows(hullId, ids, chosen) {
+    const p = placeSlots(hullId, ids, chosen), list = (ids || []).map(id => D().equipment[id]), pools = {};
+    for (const e of list) if (e && e.gives && e.gives.effect) pools[e.gives.effect] = (pools[e.gives.effect] || 0) + e.gives.slots;
+    const rows = Object.keys(pools).map(key => ({ key, size: pools[key],
+      used: list.reduce((s, e, i) => s + (p.socks[i] === key ? (e.zone === 'split' ? e.split.exterior : e.slots) : 0), 0) }));
+    const sum = k => rows.reduce((s, r) => s + r[k], 0);
+    return [{ key: 'exterior', size: p.cap.exterior - sum('size'), used: p.used.exterior - sum('used') }, ...rows,
+      { key: 'interior', size: p.cap.interior, used: p.used.interior }].map(r => Object.assign(r, { name: placeName(r.key) }));
+  }
+  /** A weapon's numbers as installed: weapon = { type, socket? }. */
+  function weaponDef(weapon) {
+    const base = D().weapons[weapon.type], effect = weapon.socket && D().socketEffects[weapon.socket];
+    if (!effect) return base;
+    const def = Object.assign({}, base), round = x => Math.round(x * 1e4) / 1e4;
+    for (const k in effect.times) if (k in def) def[k] = round(def[k] * effect.times[k]);
+    for (const k in effect.plus) if (k in def) def[k] = round(def[k] + effect.plus[k]);
+    return def;
+  }
+  /** The definitions of a loadout, weapons in socket slots with the effect applied. */
+  function equippedDefs(hullId, ids, chosen) {
+    const socks = placeSlots(hullId, ids, chosen).socks;
+    return (ids || []).map((id, i) => { const e = D().equipment[id]; return e && e.type === 'weapon' && socks[i] ? weaponDef({ type: id, socket: socks[i] }) : e; });
   }
   /** Slots of each kind that the split items of a list of definitions take. */
   const splitSlots = list => list.reduce((s, e) => e && e.zone === 'split'
     ? { exterior: s.exterior + e.split.exterior, interior: s.interior + e.split.interior } : s, { exterior: 0, interior: 0 });
   /** Are all these ids known equipment, and do they fit a hull with these slots ({ exterior, interior })? */
-  const equipmentFits = (slots, ids) => ids.every(id => D().equipment[id]) && placeSlots({ slots }, ids).fits;
+  const equipmentFits = (slots, ids, chosen) => ids.every(id => D().equipment[id]) && placeSlots({ slots }, ids, chosen).fits;
   /** Figures worked out from a weapon's numbers, for the Game balance screen. null where the divisor is 0. */
   function weaponFigures(w) {
     const per = d => d > 0 ? w.impact / d : null;
@@ -242,13 +335,14 @@
       if (!STS.mind.data().roles[role]) errors.push('Unknown role: ' + role);
       else if (!STS.mind.roleStatus(role).ready) errors.push('The role ' + STS.mind.data().roles[role].name + ' is not playable yet.');
     }
-    const place = placeSlots(craft.hull, craft.equipment), slots = place.used;
+    const place = placeSlots(craft.hull, craft.equipment, craft.placement), slots = place.used;
     if (!place.fits) {
+      const hull = Object.assign({}, D().hulls[craft.hull], { slots: place.cap });
       const list = (craft.equipment || []).map(id => D().equipment[id]), split = splitSlots(list);
       const need = slots.exterior + slots.interior, inside = split.interior + list.reduce((s, e) => s + (e && e.zone === 'interior' ? e.slots : 0), 0);
-      errors.push(split.exterior > hull.slots.exterior ? hull.name + ' has ' + hull.slots.exterior + ' exterior slots but the equipment needs ' + split.exterior + ' of them.'
-        : inside > hull.slots.interior ? hull.name + ' has ' + hull.slots.interior + ' interior slots but the ' + (split.interior ? 'equipment needs ' : 'interior-only equipment needs ') + inside + '.'
-        : hull.name + ' cannot hold this equipment (' + need + ' slots; ' + hull.slots.exterior + ' exterior, ' + hull.slots.interior + ' interior): an item cannot be split between the two.');
+      errors.push(split.exterior > place.cap.exterior ? hull.name + ' has ' + place.cap.exterior + ' exterior slots but the equipment needs ' + split.exterior + ' of them.'
+        : inside > place.cap.interior ? hull.name + ' has ' + place.cap.interior + ' interior slots but the ' + (split.interior ? 'equipment needs ' : 'interior-only equipment needs ') + inside + '.'
+        : hull.name + ' cannot hold this equipment (' + need + ' slots; ' + place.cap.exterior + ' exterior, ' + place.cap.interior + ' interior): an item cannot be split between the two.');
     }
     return { ok: !errors.length, errors, slots, slotsUsed: slots.exterior + slots.interior, cost };
   }
@@ -264,10 +358,10 @@
   /** Energy budget of a hull with its equipment (spec 8.11), all parts on. Per second: generation comes from modules only, upkeep from weapons and
       shields, moving adds the hull's share. workingUse is what the
       devices with an energyRate (hangars) add while they work; it is part of neither upkeep. shotCosts = one entry per weapon, in equipment order. Unknown ids are ignored (validateCraft reports them). */
-  function energyStats(hullId, equipmentIds) {
-    const hull = hullOf(hullId), parts = (equipmentIds || []).map(id => D().equipment[id]).filter(Boolean);
+  function energyStats(hullId, equipmentIds, chosen) {
+    const hull = hullOf(hullId), parts = equippedDefs(hull, equipmentIds, chosen).filter(Boolean);
     const sum = (types, key) => parts.filter(e => types.includes(e.type)).reduce((s, e) => s + (e[key] || 0), 0);
-    const upkeepStill = sum(['weapon', 'shield'], 'energyUpkeep');
+    const upkeepStill = sum(['weapon', 'shield', 'socket'], 'energyUpkeep');
     return { energyMax: (hull.energyMax || 0) + sum(['module'], 'energyMax'), generation: sum(['module'], 'generation'),
       upkeepStill, upkeepMoving: upkeepStill + (hull.moveUpkeep || 0), workingUse: sum(['device'], 'energyRate'), shotCosts: parts.filter(e => e.type === 'weapon').map(e => e.shotEnergy || 0) };
   }
@@ -275,7 +369,7 @@
   /** Energy budget sheet of a stationary craft that is not hit. Full fire = every weapon that can pay its shot, on the average aim
       time plus cooldown, as a continuous drain. Times are null when they never happen; low and high are the recharging marks (spec 8.11). */
   function energySheet(hullId, ids, low = 0.3, high = 0.65) {
-    const e = energyStats(hullId, ids), guns = (ids || []).map(id => D().equipment[id]).filter(x => x && x.type === 'weapon');
+    const e = energyStats(hullId, ids), guns = equippedDefs(hullId, ids).filter(x => x && x.type === 'weapon');
     const usable = guns.filter(w => w.shotEnergy <= e.energyMax), sum = f => usable.reduce((s, w) => s + f(w), 0);
     const shots = sum(w => 1 / (w.aimTime + w.cooldown)), fire = sum(w => w.shotEnergy / (w.aimTime + w.cooldown));
     const surplus = e.generation - e.upkeepStill, drain = fire - surplus;
@@ -331,6 +425,6 @@
     buildComposition, validateComposition, hitIntervals, hitLocationChances, resolveHitLocation, componentOutcome,
     impactRatio, hullOutcomeChances, resolveHullHit, overpenetrates,
     directSpeed, turnTime, turnRate, jumpSpeed, jumpRange, directTime, jumpTime, chooseMovement, jumpCrossover, shotSpeed,
-    SLOT_ZONES, placeSlots, equipmentFits, validateCraft, weaponFigures, validateFleet, energyStats
+    SLOT_ZONES, placeSlots, settledPlaces, slotOptions, slotRows, placeName, keptAfterRemoval, weaponDef, equippedDefs, equipmentFits, validateCraft, weaponFigures, validateFleet, energyStats
   };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

@@ -40,7 +40,7 @@
 
   /** What a shot from `shooter` with weapon entity `w` at `target` would have right now: { dist, visibility, chance (percent), inRange }. */
   function shotOdds(world, shooter, w, target) {
-    const def = STS.data.weapons[w.type], dist = Math.hypot(target.x - shooter.x, target.y - shooter.y), visibility = visibilityOf(world, target);
+    const def = STS.rules.weaponDef(w), dist = Math.hypot(target.x - shooter.x, target.y - shooter.y), visibility = visibilityOf(world, target);
     return { dist, visibility, chance: STS.rules.hitChance(dist, visibility, def), inRange: STS.rules.inRange(dist, def) };
   }
 
@@ -178,7 +178,7 @@
     const range = Math.hypot(tx - c.x, ty - c.y), speed = STS.rules.shotSpeed(def), flight = range / speed;
     const p = {
       id: 'pr' + (++world.projectileCount), shooterId: c.id, weaponId: w.id, weaponType: w.type, targetId: t.id,
-      from: { x: c.x, y: c.y }, to: { x: tx, y: ty }, speed, firedAt: world.time, arrivesAt: world.time + flight, hit, chance: odds.chance, huge,
+      from: { x: c.x, y: c.y }, to: { x: tx, y: ty }, speed: flight > 0 ? speed : 0, firedAt: world.time, arrivesAt: world.time + flight, hit, chance: odds.chance, huge,
       // fixed at fire time for the shield and hull rolls on arrival: the weapon's impact and preferred range, and the distance
       // between shooter and target as they were when the shot left (never recomputed from later positions)
       impact: def.impact, prefRange: def.preferredRange, dist: odds.dist
@@ -208,7 +208,7 @@
     for (const list of [world.crafts, world.aboard]) for (const c of list) {
       if (!canAct(world, c) || c.jump) continue;                                           // a jumping craft cannot aim or fire (9.2); jump is not part of canAct
       for (const w of c.weapons) {
-        const def = STS.data.weapons[w.type];
+        const def = STS.rules.weaponDef(w);
         if (w.target) {
           const t = world.byId.get(w.target);
           if (!t || t.condition === 'destroyed') {                                  // a damaged target stays valid; only destroyed ones are dropped
@@ -235,15 +235,21 @@
         if (w.state === 'ready') tryFire(world, c, w, def);
       }
     }
+    // Instant shots (speedBase 0) arrive in the tick they leave, after every weapon has had its turn: craft order gives nobody the first strike.
+    if (world.projectiles.some(isInstant)) arrive(world, isInstant);
   }
+  const isInstant = p => p.speed === 0;
 
   /** Projectiles that reach their end point by now arrive, in the order they were fired. Shots in flight are unaffected by the death of
       their shooter or target (they were fired); the event says whether the target was still alive. */
   function stepProjectiles(world) {
-    if (!world.projectiles.length) return;
+    if (world.projectiles.length) arrive(world, p => p.arrivesAt <= world.time + EPS);
+  }
+  /** Resolve the projectiles that are `due`; the others fly on. */
+  function arrive(world, due) {
     const flying = [];
     for (const p of world.projectiles) {
-      if (p.arrivesAt <= world.time + EPS) {
+      if (due(p)) {
         const t = world.byId.get(p.targetId);
         world.events.emit('ProjectileArrived', { projectileId: p.id, shooterId: p.shooterId, weaponId: p.weaponId, targetId: p.targetId, hit: p.hit, x: p.to.x, y: p.to.y, targetAlive: t.condition !== 'destroyed' });
         world.shotId = p.id;                                                       // what this hit changes is tagged with its shot, so the view can wait for it

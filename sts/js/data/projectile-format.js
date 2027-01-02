@@ -4,6 +4,7 @@
    A PROJECTILE
      { format: 'sts-projectile', version: 1, id, name, ...PROPERTIES, phases: { pre: [], launch: [], travel: [], contact: [], exit: [] } }
      A phase is an ordered list of effects { type, ...settings }. It carries no combat values: speed, cooldown, hit chance and range belong to weapons (P1).
+     Optional: groups: { <phase>: { hue, sat, light, motion, frequency, particle, size, opacity, amount } }, adjustments of a whole phase (applyGroups).
 
    A ROW describes one setting: { key, label, def, sc } plus { unit, min, max, step } for a number, kind 'color', or kind 'select' with opts [value, label].
    `sc` is the phases in which the setting does something (p l t c x); the editor shows it there, the check accepts it anywhere (Arena exports write every key).
@@ -12,6 +13,7 @@
    STS.projectileFormat = { FORMAT, VERSION, PHASES, PROPERTIES, ASTEROID, TYPES, MAX_EFFECTS, IGNORED,
                             effect(type, phase, settings) -> a complete effect,
                             typesFor(phase), rowsFor(type, phase), editPhase(list, phase, op, i, arg) -> a new list,
+                            GROUP_ROWS, applyGroups(projectile) -> the projectile as drawn on the shot and on ships,
                             validate(projectile) -> { ok, errors, ignored, value } }
    validate never changes its argument. `value` is a complete copy (missing settings and phases filled in), or null when not ok. */
 (function (root) {
@@ -103,13 +105,20 @@
       nR('wave', 'Wave size', '×', 0, 8, 0.05, 0.3), nR('waveLength', 'Wave length', '×', 0.2, 6, 0.1, 1.5), nR('writhe', 'Writhe in place', '×', 0, 20, 0.1, 2),
       nR('curl', 'Curl of the old trail', '×', 0, 8, 0.1, 1), nR('side', 'Side offset (twists round the path)', 'u', -5, 5, 0.01, 0),
       nR('grain', 'Grain', '', 0, 1, 0.05, 0.4), nR('sharp', 'Edge sharpness', '', 1, 8, 0.5, 3.5),
+      nR('spin', 'Side offset: turns round the path', 'rad/s', -10, 10, 0.1, 0), nR('twist', 'Side offset: coil tightness', 'rad/u', 0, 2, 0.05, 0.35),
+      nR('turn', 'Side offset: starting angle', 'rad', 0, 6.3, 0.1, 0), nR('surge', 'Light pulses running along it', '', 0, 1, 0.05, 0),
+      sR('lightDir', 'Light movement (pulses and grain)', [['target', 'Shooter to target'], ['shooter', 'Target to shooter']], 'target', 't'),
+      nR('pulseSpeed', 'Light pulses: speed', 'rad/s', 0, 40, 0.5, 11),
+      nR('pulseDensity', 'Light pulses: waves per distance (higher = closer together)', 'rad/u', 0, 2, 0.01, 0.45),
+      nR('flow', 'Grain flow speed (seen only with grain above 0)', '', 0, 3, 0.05, 0.2),
+      nR('breakup', 'Breaks into pieces with age (0 = stays smooth)', '', 0, 1, 0.05, 1),
       nR('start', 'Starts behind the head (under a neck)', 'u', 0, 40, 0.5, 0),
       nR('minWidth', 'Least width on screen (0 = off)', 'px', 0, 60, 0.5, 4), nR('seed', 'Shape variant', '', 0, 99, 1, 2)] },
     bowwave: { name: 'Bow wave (3D: a dome ahead of the shot)', ph: 't', rows: [
       nR('delay', 'Delay after the shot', 's', 0, 30, 0.1, 0), nR('scale', 'Size (× κ)', '', 0.1, 5, 0.05, 1), nR('offset', 'Position ahead of the core', 'u', -10, 10, 0.05, 0),
       nR('radius', 'Sphere radius', 'u', 0.2, 12, 0.05, 1.9), nR('ahead', 'Front of the dome ahead', 'u', -10, 10, 0.05, 1.1),
       nR('strength', 'Strength', '', 0, 3, 0.05, 0.9), nR('opacity', 'Opacity', '', 0, 1, 0.05, 1), cR('color', 'Colour', '#d0a0f0'),
-      nR('pulse', 'Sway back and forth', 'u', 0, 2, 0.01, 0.15), nR('phase', 'Sway phase', '', -6.3, 6.3, 0.1, 0)] },
+      nR('pulse', 'Sway back and forth', 'u', 0, 2, 0.01, 0.15), nR('swayRate', 'Sway speed', 'rad/s', 0, 30, 0.5, 9), nR('phase', 'Sway phase', '', -6.3, 6.3, 0.1, 0)] },
     arcs: { name: 'Electric arcs (3D: on the head or left on the path)', ph: 't', rows: [
       nR('delay', 'Delay after the shot', 's', 0, 30, 0.1, 0), nR('scale', 'Size (× κ)', '', 0.1, 5, 0.05, 1), nR('offset', 'Position ahead of the core', 'u', -10, 10, 0.05, 0),
       sR('mode', 'Where', [['head', 'Carried on the head'], ['path', 'Left on the path']], 'head'),
@@ -132,28 +141,39 @@
       nR('delay', 'Delay after the shot', 's', 0, 30, 0.1, 0), nR('scale', 'Size (× κ)', '', 0.1, 5, 0.05, 1), nR('offset', 'Position ahead of the core', 'u', -10, 10, 0.05, 0),
       nR('perUnit', 'Sparks per unit flown', '', 0, 8, 0.05, 2), nR('spread', 'Spread', '×', 0, 6, 0.1, 1.5), nR('life', 'Lifetime', 's', 1, 30, 0.5, 10),
       nR('drift', 'Drift speed', 'u/s', 0, 5, 0.05, 0.15), nR('size', 'Spark size', '×', 0.1, 5, 0.1, 1.2), nR('opacity', 'Opacity', '', 0, 1, 0.05, 1),
-      cR('color', 'Colour', '#ff8a3c'), cR('color2', 'Second colour', '#ff9bd8')] },
+      cR('color', 'Colour', '#ff8a3c'), cR('color2', 'Second colour', '#ff9bd8'),
+      nR('around', 'Hollow ring round the path (0 = off)', 'u', 0, 12, 0.1, 0), nR('ignite', 'Flare when lit (0 = none)', 's', 0, 3, 0.05, 0),
+      nR('twinkle', 'Twinkle speed', 'rad/s', 0, 30, 0.5, 9)] },
+    forks: { name: 'Forked lightning (3D: branching, on the head or left on the path)', ph: 't', rows: [
+      nR('delay', 'Delay after the shot', 's', 0, 30, 0.1, 0), nR('scale', 'Size (× κ)', '', 0.1, 5, 0.05, 1), nR('offset', 'Position ahead of the core', 'u', -10, 10, 0.05, 0),
+      sR('mode', 'Where', [['head', 'Carried on the head'], ['path', 'Left on the path']], 'head'),
+      nR('count', 'On the head: how many', '', 1, 12, 1, 4), nR('spacing', 'On the path: one per distance (0 = none)', 'u', 0, 60, 0.5, 9),
+      nR('length', 'Length along the path', 'u', 0.5, 20, 0.1, 3.5), nR('reach', 'Reach outward', 'u', 0, 12, 0.1, 1.5), nR('jag', 'Jaggedness', 'u', 0, 3, 0.05, 0.25),
+      nR('rate', 'Changes per second', '/s', 0, 30, 1, 14), nR('life', 'On the path: lifetime', 's', 0.5, 30, 0.5, 10),
+      nR('settle', 'On the path: brightness once frozen', '', 0, 1, 0.05, 0.45),
+      nR('thickness', 'Thickness', '×', 0.2, 5, 0.1, 1), nR('minWidth', 'Least width on screen (0 = off)', 'px', 0, 16, 0.2, 1.6),
+      nR('restrike', 'On the path: strikes again', '/s', 0, 5, 0.1, 0),
+      nR('crackle', 'On the path: flickers this long before it freezes', 's', 0.05, 3, 0.05, 0.4),
+      nR('strike', 'On the path: length of a later strike', 's', 0.01, 1, 0.01, 0.18),
+      nR('opacity', 'Opacity', '', 0, 1, 0.05, 1), cR('color', 'Core colour', '#eafff2'), cR('glowColor', 'Glow colour', '#3fe08a')] },
     forcewave: { name: 'Force Wave (pushes asteroids away from the shooter)', ph: 'l', rows: [
       nR('delay', 'Start delay', 's', 0, 30, 0.05, 0, 'l'), nR('radius', 'Radius (map units around the shooter)', 'u', 1, 500, 1, 45, 'l'),
       nR('force', 'Force (about how far an asteroid is pushed)', '', 0, 500, 1, 75, 'l')] },
     particles: { name: 'Particle emitter', ph: 'plcxt', rows: PART_ROWS(false) },
     smoke: { name: 'Smoke emitter', ph: 'plcxt', rows: PART_ROWS(true) },
     multismoke: { name: 'Smoke multi-emitter (rays in a cone)', ph: 'lcx', rows: MS_ROWS },
-    halo: { name: 'Halo / flash', ph: 'plcxt', rows: [
+    // Effects cast no point light. The settings they once had for it are still accepted in a file, and dropped.
+    halo: { name: 'Halo / flash', ph: 'plcxt', retired: ['light', 'lightSize', 'lightCurve', 'lightColor', 'lightMode', 'lightShift'], rows: [
       nR('delay', 'Start delay', 's', 0, 30, 0.05, 0), cR('color', 'Colour', '#ffffff'), cR('colorEnd', 'Colour at the end of the phase', '#ffffff', 'p'),
       nR('size', 'Size (at full progress)', 'u', 0, 60, 0.05, 3), nR('sizeFrom', 'Start size (× size)', '×', 0, 2, 0.01, 1, 'plcx'),
       nR('opacity', 'Opacity', '', 0, 1, 0.05, 0.6), nR('opFrom', 'Opacity at the start (× opacity)', '', 0, 1, 0.05, 1, 'p'),
       nR('offset', 'Offset (× κ; toward the head / along the shot or the surface normal)', 'u', -10, 10, 0.05, 0),
-      nR('time', 'Duration', 's', 0.02, 10, 0.01, 0.2, 'lcx'), nR('inner', 'Inner white flash (× size, 0 = none)', '', 0, 1, 0.05, 0, 'lcx'),
+      nR('time', 'Duration', 's', 0.02, 10, 0.01, 0.2, 'lcx'), nR('opEnd', 'Opacity at the end (\u00d7 opacity; 0 = fades out completely)', '', 0, 1, 0.05, 0, 'lcx'), nR('inner', 'Inner white flash (× size, 0 = none)', '', 0, 1, 0.05, 0, 'lcx'),
       nR('innerFrom', 'Inner flash: start size (× its end size)', '×', 0, 2, 0.01, 0.5, 'lcx'), nR('innerTime', 'Inner flash: duration (× duration)', '×', 0.1, 2, 0.05, 0.6, 'lcx'),
       nR('capRef', 'Fit to the hull face: reference heat-spot size (0 = no limit)', 'u', 0, 12, 0.05, 0, 'x'),
       nR('pulse', 'Pulse rate (0 = steady)', '/s', 0, 10, 0.05, 0, 'pt'),
       nR('jitter', 'Size flicker (± share of the size)', '', 0, 1, 0.01, 0, 't'), sR('shape', 'Glow shape', [['soft', 'Soft'], ['tight', 'Small bright middle']], 'soft', 't'), nR('pulseMin', 'Smallest pulse size (× size)', '×', 0.05, 1, 0.05, 0.5, 'pt'),
-      nR('tint', 'Mix with the shooter colour', '', 0, 1, 0.05, 0, 't'),
-      nR('light', 'Light flash intensity (0 = none)', '', 0, 6, 0.1, 0, 'cx'), nR('lightSize', 'Light radius', 'u', 1, 100, 0.5, 20, 'cx'),
-      nR('lightCurve', 'Light fade curve (higher = sharper; timed light only)', '', 0.3, 5, 0.1, 1.6, 'cx'), cR('lightColor', 'Light colour', '#ffffff', 'cx'),
-      sR('lightMode', 'Light fade', [['timed', 'Timed: fades out over the duration'], ['quick', 'Quick impact decay (the shared impact flash light)']], 'timed', 'cx'),
-      nR('lightShift', 'Light position: extra offset from the halo (× κ)', 'u', -10, 10, 0.05, 0, 'cx')] },
+      nR('tint', 'Mix with the shooter colour', '', 0, 1, 0.05, 0, 't')] },
     laser: { name: 'Aiming laser (seeks, then settles on the target)', ph: 'p', retired: ['peak', 'halo', 'pulseTime'], rows: [
       nR('seek', 'Seek phase (s of the pre-launch length; the rest is aim adjustment)', 's', 0, 30, 0.1, 2.2, 'p'), nR('points', 'Points searched in the miss cone', '', 0, 12, 1, 5, 'p'),
       cR('color', 'Colour', '#ff2a2a', 'p'), nR('width', 'Ray width', 'u', 0.01, 2, 0.01, 0.25, 'p'), nR('opacity', 'Opacity', '', 0, 1, 0.001, 0.245, 'p'),
@@ -165,6 +185,7 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
     accpart: { name: 'Accumulation particles (inflow)', ph: 'ptcx', rows: [
       nR('delay', 'Start delay', 's', 0, 30, 0.05, 0), nR('dur', 'Duration', 's', 0.05, 30, 0.05, 1, 'cx'), nR('rate', 'Particles per second', '/s', 0, 600, 5, 120), nR('ramp', 'Rate ramp-up (share of the pre-launch phase, 0 = full at once)', '', 0, 1, 0.05, 0.5),
       nR('radius', 'Absorb radius (× κ)', 'u', 0, 5, 0.05, 0.4), nR('reach', 'Spawn distance beyond the radius (× κ)', 'u', 0.2, 30, 0.1, 2.5), nR('speed', 'Inward speed (× κ)', 'u/s', 0.5, 40, 0.5, 4.5),
+      nR('speedRamp', 'Speed ramp-up: inward speed at the end of the phase (× start; particles in flight speed up too, 1 = off)', '×', 1, 5, 0.1, 1, 'p'),
       nR('swirl', 'Swirl (× inward speed)', '×', 0, 2, 0.05, 0.5), nR('size', 'Particle size (× κ)', 'u', 0.02, 3, 0.01, 0.22), nR('sizeEnd', 'Size on arrival (× start size)', '×', 0.05, 2, 0.05, 0.23),
       nR('opacity', 'Opacity', '', 0, 1, 0.05, 0.85), cR('color', 'Colour', '#4da6ff'), { key: 'follow', label: 'Move with the projectile (off: particles converge on where it was)', kind: 'check', def: true, sc: 't' },
       nR('randReach', 'Random spawn distance (share)', '', 0, 1, 0.05, 0.75), nR('randSpeed', 'Random speed (± fraction)', '', 0, 0.9, 0.05, 0.3), nR('randSize', 'Random size (± fraction)', '', 0, 0.9, 0.05, 0),
@@ -183,7 +204,7 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
     nR('pulse', 'Initial brightness burst', '', 0, 4, 0.1, 1.2), nR('flicker', 'Flicker depth', '', 0, 1, 0.05, 0.25),
     nR('randAngle', 'Random direction', '°', 0, 90, 1, 8), nR('randLen', 'Random length (± fraction)', '', 0, 0.9, 0.05, 0.35), nR('randWidth', 'Random width (± fraction)', '', 0, 0.9, 0.05, 0.25),
     nR('randBright', 'Random brightness (± fraction)', '', 0, 0.9, 0.05, 0.2), nR('randDelay', 'Random start delay (up to)', 's', 0, 5, 0.05, 0.1)] },
-  ring: { name: 'Expanding ring', ph: 'ltcx', rows: [
+  ring: { name: 'Expanding ring', ph: 'ltcx', retired: ['light', 'lightSize'], rows: [
     nR('delay', 'Start delay', 's', 0, 30, 0.05, 0), sR('dir', 'Direction (ring axis and offset)', DIR_OPTS, 'shot', 'cx'), nR('offset', 'Offset from the spawn point (+ forward along the direction, − backward)', 'u', -500, 500, 0.5, 0),
     { key: 'face', label: 'Always face the camera (off: the ring is square to the shot)', kind: 'check', def: false, sc: ALLP },
     nR('every', 'Repeat every (distance flown, 0 = one ring)', 'u', 0, 500, 1, 0, 't'), nR('max', 'Most rings per shot', '', 1, 40, 1, 8, 't'), { key: 'follow', label: 'Rings move with the projectile', kind: 'check', def: false, sc: 't' },
@@ -193,8 +214,7 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
     nR('op0', 'Opacity at the start', '', 0, 1, 0.05, 1), nR('op1', 'Opacity at the end of the expansion', '', 0, 1, 0.05, 0), nR('opHold', 'Opacity change begins after (share of the expansion)', '', 0, 0.95, 0.05, 0),
     nR('opCurve', 'Opacity change curve', '', 0.2, 5, 0.1, 1.6), nR('tail', 'Fade-out after the expansion (used when the end opacity is above 0)', 's', 0, 10, 0.05, 0.2),
     nR('brightEnd', 'Brightness at the end (× start)', '×', 0, 5, 0.05, 1), cR('colorEnd', 'Colour at the end', '#8fd0ff'), nR('colorCurve', 'Colour change curve', '', 0.2, 5, 0.1, 1),
-    nR('emit', 'Emission: soft glow around the ring', '', 0, 3, 0.05, 0), nR('hot', 'Emission: white-hot core', '', 0, 1, 0.05, 0),
-    nR('light', 'Light cast on surroundings (0 = none)', '', 0, 6, 0.1, 0, 'cx'), nR('lightSize', 'Light radius (× κ)', 'u', 1, 100, 0.5, 20, 'cx')] },
+    nR('emit', 'Emission: soft glow around the ring', '', 0, 3, 0.05, 0), nR('hot', 'Emission: white-hot core', '', 0, 1, 0.05, 0)] },
     lightning: { name: 'Lightning arcs (flickering)', ph: 'pt', rows: [
       nR('delay', 'Start delay', 's', 0, 30, 0.05, 0), nR('strands', 'Arcs per burst', '', 1, 12, 1, 5), nR('tendrils', 'Thin side tendrils per burst', '', 0, 16, 1, 5),
       nR('radius', 'Reach from the centre (× κ)', 'u', 0.1, 20, 0.05, 1.6), nR('width', 'Arc thickness (× κ)', 'u', 0.01, 3, 0.01, 0.16), nR('lumps', 'Uneven thickness (bright clumps)', '', 0, 1, 0.05, 0.7),
@@ -254,6 +274,8 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
     { key: 'contact', letter: 'c', name: 'Contact' }, { key: 'exit', letter: 'x', name: 'Exit' }];
   // The fixed properties. `power` is the visual strength used by the shield reactions; `preLead` is how long before the shot the pre-launch phase starts, and how long it lasts.
   const PROPERTIES = [
+    // 'beam': no flying core. The whole ray is there when the shot leaves (view/beamFx.js) and the travel phase is laid along it.
+    sR('coreType', 'Core type', [['cylinder', 'Cylinder (flies)'], ['beam', 'Laser beam (there at once)']], 'cylinder'),
     nR('coreRadius', 'Core radius', 'u', 0.005, 3, 0.001, 0.06), nR('coreLen', 'Core length', 'u', 0.01, 30, 0.01, 0.6), cR('core', 'Core colour', '#ffffff'),
     nR('power', 'Visual strength', '', 0, 20, 0.1, 1), nR('preLead', 'Start before the shot', 's', 0, 60, 0.1, 1),
     // The flight as it is seen. The simulation's hit time comes from the weapon alone.
@@ -263,7 +285,13 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
     nR('kMax', 'K max (caps the enlargement of everything this projectile shows. 0 = global)', '', 0, 30, 0.1, 0),
     // A shot that misses or goes through flies on past the weapon's maximum range while it fades; each shot picks a share between the two.
     nR('passMin', 'Fly-past, shortest (share of the weapon\u2019s maximum range)', '%', 0, 200, 1, 10),
-    nR('passMax', 'Fly-past, longest (share of the weapon\u2019s maximum range)', '%', 0, 200, 1, 40)];
+    nR('passMax', 'Fly-past, longest (share of the weapon\u2019s maximum range)', '%', 0, 200, 1, 40),
+    // the laser beam (core type 'beam'); its own colour is the core colour
+    nR('laserSize', 'Beam size (scales the whole beam and the travel effects laid along it, thinnest widths on screen too; muzzle and impact effects stay as they are)', '\u00d7', 0.05, 3, 0.05, 1),
+    nR('laserWidth', 'Beam width (\u00d7 \u03ba)', 'u', 0.05, 5, 0.05, 0.5), nR('laserGlow', 'Glow halo width (\u00d7 beam width)', '\u00d7', 1, 20, 0.5, 7),
+    cR('laserColor', 'Glow colour', '#ff3a6e'), nR('laserFade', 'Beam fade-out time', 's', 0.1, 10, 0.1, 2.2),
+    nR('laserFar', 'Effects at the far end (share of their strength at the muzzle)', '', 0, 1, 0.05, 0.15),
+    nR('laserTravel', 'Travel effects length (share of the distance to the target where they end; 0 = the whole beam)', '\u00d7', 0, 2, 0.05, 0)];
   // Scaling Arena's names for properties that are named differently here; read only from files without a format mark.
   const ARENA = { preTime: 'preLead', v: 'speed', vMin: 'speedMin', vMax: 'speedMax' };
   // Arena fields that are not part of a projectile here: combat values (P1), miss rays (they stay on weapons),
@@ -436,7 +464,7 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
 
     for (const k of Object.keys(p)) {
       if (IGNORED.includes(k)) ignored.push(k);
-      else if (!['format', 'version', 'id', 'name', 'phases'].includes(k) && !PROPERTIES.concat(ASTEROID).some(r => r.key === k)) errors.push(k + ': unknown property');
+      else if (!['format', 'version', 'id', 'name', 'phases', 'groups'].includes(k) && !PROPERTIES.concat(ASTEROID).some(r => r.key === k)) errors.push(k + ': unknown property');
     }
     const value = { format: FORMAT, version: VERSION, id: p.id, name: p.name };
     for (const row of PROPERTIES.concat(ASTEROID)) value[row.key] = row.def;
@@ -458,7 +486,139 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
       const halo = travel.find(e => e && e.type === 'halo');
       travel.push(checkEffect(Object.assign({ type: 'smokelight', color: halo ? halo.color : old.color || '#ffffff' }, old, halo ? { color: halo.color } : null), PHASES[2], 'light', errors));
     }
+    const groups = checkGroups(p.groups, errors);
+    if (groups) value.groups = groups;
     return done(value);
+  }
+
+  // ---- group settings: one set of adjustments per phase, laid over the effects' own values when they are drawn on the shot and on ships.
+  // The stored values are never changed, and asteroid impacts are drawn without them. Every control at its default changes nothing.
+  const GROUP_ROWS = [
+    nR('hue', 'Hue shift (all colours; green to blue is about +70)', '\u00b0', -180, 180, 1, 0),
+    nR('sat', 'Saturation (all colours)', '\u00d7', 0, 2, 0.05, 1),
+    nR('light', 'Brightness (all colours; above 1 they turn towards white)', '\u00d7', 0, 2, 0.05, 1),
+    nR('motion', 'Motion speed (how fast things move, turn or flow)', '\u00d7', 0, 3, 0.05, 1),
+    nR('frequency', 'Frequency (how often things happen or repeat)', '\u00d7', 0.1, 3, 0.05, 1),
+    nR('particle', 'Particle and smoke speed (also changes how far they spread)', '\u00d7', 0.1, 3, 0.05, 1),
+    nR('size', 'Size (sizes and widths; least widths on screen stay)', '\u00d7', 0.1, 3, 0.05, 1),
+    nR('opacity', 'Opacity (no setting goes above 1 by this)', '\u00d7', 0, 2, 0.05, 1),
+    nR('amount', 'Amount (how many forks, sparks and particles)', '\u00d7', 0.1, 3, 0.05, 1)];
+
+  // Which settings each control moves, by effect type. Colours need no list: every colour setting, except those of damage marks (heat, hole).
+  //   count: a whole number, at least 1 where it was above 0      spacing: a distance per item, so more items means a smaller one
+  //   period: a time or distance between repeats, so a higher frequency means a smaller one
+  const PARTICLE_TAGS = { size: 'size', speed: 'particle', count: 'count', rate: 'amount' };
+  const tags = lists => Object.entries(lists).reduce((out, [tag, keys]) => { for (const k of keys.split(' ')) out[k] = tag; return out; }, {});
+  const TAGS = {
+    comet: tags({ frequency: 'rate', motion: 'spin', size: 'scale', opacity: 'opacity', count: 'streams forks bolts sparks', amount: 'mist' }),
+    wake: tags({ motion: 'spin writhe pulseSpeed flow', size: 'width widthCool start', opacity: 'opacity opacityCool' }),
+    bowwave: tags({ frequency: 'swayRate', size: 'radius', opacity: 'opacity' }),
+    arcs: tags({ frequency: 'rate', size: 'length thickness', opacity: 'opacity', count: 'count', spacing: 'spacing' }),
+    plasmacore: tags({ size: 'radius', opacity: 'opacity' }),
+    neck: tags({ motion: 'waveSpeed flow', size: 'length width widthEnd', opacity: 'opacity' }),
+    wakesparks: tags({ frequency: 'twinkle', particle: 'drift', size: 'size', opacity: 'opacity', amount: 'perUnit' }),
+    forks: tags({ frequency: 'rate restrike', size: 'length reach jag thickness', opacity: 'opacity', count: 'count', spacing: 'spacing' }),
+    particles: Object.assign(tags({ frequency: 'flicker', opacity: 'bright', amount: 'perUnit' }), PARTICLE_TAGS),
+    smoke: Object.assign(tags({ particle: 'drift', opacity: 'opacity' }), PARTICLE_TAGS),
+    multismoke: tags({ size: 'size', particle: 'drift side', opacity: 'opacity', count: 'puffs' }),
+    halo: tags({ frequency: 'pulse', size: 'size', opacity: 'opacity' }),
+    laser: tags({ size: 'width', opacity: 'opacity' }),
+    accum: tags({ size: 'radius' }),
+    accpart: tags({ particle: 'speed', size: 'size', opacity: 'opacity', amount: 'rate' }),
+    rays: tags({ size: 'length width glare', opacity: 'opacity', count: 'rays' }),
+    ring: tags({ period: 'every', size: 'radius', opacity: 'op0 op1' }),
+    lightning: tags({ motion: 'crawl', period: 'gap', size: 'radius width', opacity: 'opacity', count: 'strands tendrils' }),
+    lens: tags({ period: 'interval', size: 'radius' }),
+    distortion: tags({ size: 'radius' }),
+    distwave: tags({ period: 'interval', size: 'radius' }),
+    smokelight: tags({ frequency: 'rate' }),
+    ribbon: tags({ size: 'width', opacity: 'opacity' })
+  };
+  const UNCOLOURED = ['heat', 'hole'];
+  for (const [type, T] of Object.entries(TYPES)) {
+    const own = TAGS[type] || {};
+    for (const key of Object.keys(own)) if (!T.rows.some(r => r.key === key)) throw new Error('group tag without a setting: ' + type + '.' + key);
+    for (const row of T.rows) {
+      if (row.kind === 'color') { if (!UNCOLOURED.includes(type)) row.group = 'colour'; }
+      else if (own[row.key]) row.group = own[row.key];
+    }
+  }
+
+  const changes = g => !!g && GROUP_ROWS.some(r => g[r.key] !== undefined && g[r.key] !== r.def);
+
+  /** A colour turned by g.hue degrees, with its saturation and brightness scaled. Brightness above 1 mixes towards white. */
+  function recolour(hex, g) {
+    const [r, gr, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const max = Math.max(r, gr, b), d = max - Math.min(r, gr, b);
+    let hue = !d ? 0 : max === r ? (gr - b) / d : max === gr ? (b - r) / d + 2 : (r - gr) / d + 4;
+    hue = (((hue * 60 + g.hue) % 360) + 360) % 360;
+    const sat = Math.min(1, (max ? d / max : 0) * g.sat), val = max * Math.min(1, g.light), white = g.light > 1 ? 1 - 1 / g.light : 0;
+    return '#' + [5, 3, 1].map(n => {
+      const k = (n + hue / 60) % 6, c = val * (1 - sat * Math.max(0, Math.min(k, 4 - k, 1)));
+      return Math.round(255 * (c + (1 - c) * white)).toString(16).padStart(2, '0');
+    }).join('');
+  }
+
+  function adjusted(e, g) {
+    const out = Object.assign({}, e), recoloured = g.hue !== 0 || g.sat !== 1 || g.light !== 1;
+    for (const row of TYPES[e.type].rows) {
+      const tag = row.group, v = e[row.key];
+      if (!tag || v === undefined) continue;
+      if (tag === 'colour') { if (recoloured) out[row.key] = recolour(v, g); }
+      else if (tag === 'count') { if (g.amount !== 1 && v > 0) out[row.key] = Math.max(1, Math.round(v * g.amount)); }
+      else if (tag === 'spacing') out[row.key] = v / g.amount;
+      else if (tag === 'period') out[row.key] = v / g.frequency;
+      else if (tag === 'opacity') { if (g.opacity !== 1) out[row.key] = Math.min(v * g.opacity, Math.max(1, v)); }
+      else out[row.key] = v * g[tag];
+    }
+    return out;
+  }
+
+  /** The projectile as it is drawn on the shot and on ships: a copy with a beam's size and each phase's group settings applied,
+      without `groups`. A projectile with neither gives itself. The argument (a validated projectile) is never changed. */
+  // What a beam's size moves in its travel effects: every size and width (not `start`, a distance along the way), and these.
+  const BEAM_ALSO = { wake: ['minWidth', 'wave', 'side', 'curl'], forks: ['minWidth'], arcs: ['minWidth'] };
+  function beamSized(e, size) {
+    const out = Object.assign({}, e), also = BEAM_ALSO[e.type] || [];
+    for (const row of TYPES[e.type].rows) {
+      if (typeof out[row.key] === 'number' && ((row.group === 'size' && row.key !== 'start') || also.includes(row.key))) out[row.key] *= size;
+    }
+    return out;
+  }
+
+  function applyGroups(original) {
+    let p = original;
+    if (p && p.coreType === 'beam' && p.laserSize > 0 && p.laserSize !== 1) {
+      p = Object.assign({}, p, { phases: Object.assign({}, p.phases, { travel: p.phases.travel.map(e => beamSized(e, p.laserSize)) }) });
+    }
+    if (!p || !p.groups) return p;
+    const out = Object.assign({}, p, { phases: Object.assign({}, p.phases) });
+    delete out.groups;
+    for (const phase of PHASES) {
+      const g = p.groups[phase.key];
+      if (!changes(g)) continue;
+      const full = {};
+      for (const row of GROUP_ROWS) full[row.key] = g[row.key] === undefined ? row.def : g[row.key];
+      out.phases[phase.key] = p.phases[phase.key].map(e => adjusted(e, full));
+    }
+    return out;
+  }
+
+  /** The stored form of `groups`: only what differs from neutral; undefined when nothing does. */
+  function checkGroups(given, errors) {
+    if (given === undefined) return undefined;
+    if (!isObject(given)) { errors.push('groups: expected an object'); return undefined; }
+    const out = {};
+    for (const [phase, g] of Object.entries(given)) {
+      const path = 'groups.' + phase;
+      if (!PHASES.some(f => f.key === phase)) { errors.push(path + ': unknown phase'); continue; }
+      if (!isObject(g)) { errors.push(path + ': expected an object'); continue; }
+      for (const k of Object.keys(g)) if (!GROUP_ROWS.some(r => r.key === k)) errors.push(path + '.' + k + ': unknown group setting');
+      const set = fill(GROUP_ROWS, g, path + '.', errors, {});
+      for (const row of GROUP_ROWS) if (set[row.key] === row.def) delete set[row.key];
+      if (Object.keys(set).length) out[phase] = set;
+    }
+    return Object.keys(out).length ? out : undefined;
   }
 
   // ---- for the editor. A phase is a list of effects; every change gives a new list.
@@ -483,5 +643,5 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
     return out;
   }
 
-  STS.projectileFormat = Object.freeze({ allows, FORMAT, VERSION, PHASES, PROPERTIES, ASTEROID, TYPES, MAX_EFFECTS, IGNORED, effect, validate, typesFor, rowsFor, editPhase });
+  STS.projectileFormat = Object.freeze({ allows, GROUP_ROWS, applyGroups, FORMAT, VERSION, PHASES, PROPERTIES, ASTEROID, TYPES, MAX_EFFECTS, IGNORED, effect, validate, typesFor, rowsFor, editPhase });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

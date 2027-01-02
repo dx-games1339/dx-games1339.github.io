@@ -41,6 +41,17 @@
       model: { formula: 1, cls: 2, seed: 1028 },         // Cruiser class
       composition: { hull: 500, internals: [{ id: 'reactor', size: 80 }] },
       dangerZone: { small: 200, large: 350 }
+    },
+    // C3. Integrity is the number outcome rolls use; composition.hull is the hull's size in the hit location roll.
+    stegadon: {
+      id: 'stegadon', name: 'Stegadon', explosionScaling: 4, modelScale: 65 / 38.7, cuboids: 17, slots: { exterior: 12, interior: 46 }, cost: 1000, integrity: 520, visibility: 15000,
+      speed: 7,
+      turnTime: 15,
+      energyMax: 1000, moveUpkeep: 1.2,
+      jump: { rangeFrac: 0.50, prepTime: 160 },
+      model: { formula: 1, cls: 3, seed: 3052 },          // Battleship class, scaled to a bounding diameter of 65
+      composition: { hull: 800, internals: [{ id: 'reactor', size: 100 }] },
+      dangerZone: { small: 250, large: 400 }
     }
   };
 
@@ -49,29 +60,43 @@
     // The c1 and c2 tiers (DECISIONS D9). look = the id of the projectile it is drawn with (STS.projectiles).
     // Visual only, read by the view (the simulation ignores them), from the reference arena:
     //   missRays, missSpread  a miss casts this many rays in a cone of this half-angle (degrees) and flies the one crossing the most rocks and wreckage (0 = plain miss)
-    c1_cannon: { vRef: 225, id: 'c1_cannon', type: 'weapon', zone: 'any', name: 'C1 Small Cannon', slots: 1, cost: 30, look: 'small_cannon',
+    c1_cannon: { id: 'c1_cannon', type: 'weapon', zone: 'any', name: 'C1 Small Cannon', slots: 1, cost: 30, look: 'small_cannon',
       impact: 25, aimTime: 10, aimVariation: 0.25, cooldown: 20, chargeTime: 0, chargeRate: 0, preferredRange: 200, maxRange: 450, preferredVisibility: 2000, visibilityGain: 100, shotEnergy: 16, energyUpkeep: 0.05, speedBase: 200,
       missRays: 12, missSpread: 7 },
-    c1_medium_cannon: { vRef: 275, id: 'c1_medium_cannon', type: 'weapon', zone: 'any', name: 'C1 Medium Cannon', slots: 1, cost: 60, look: 'medium_cannon',
+    c1_medium_cannon: { id: 'c1_medium_cannon', type: 'weapon', zone: 'any', name: 'C1 Medium Cannon', slots: 1, cost: 60, look: 'medium_cannon',
       impact: 90, aimTime: 10, aimVariation: 0.25, cooldown: 25, chargeTime: 0, chargeRate: 0, preferredRange: 150, maxRange: 600, preferredVisibility: 3400, visibilityGain: 200, shotEnergy: 24, energyUpkeep: 0.05, speedBase: 260,
       missRays: 19, missSpread: 8 },
-    c1_large_cannon: { vRef: 275, id: 'c1_large_cannon', type: 'weapon', zone: 'any', name: 'C1 Large Cannon', slots: 1, cost: 50, look: 'large_cannon',
+    c1_large_cannon: { id: 'c1_large_cannon', type: 'weapon', zone: 'any', name: 'C1 Large Cannon', slots: 1, cost: 50, look: 'large_cannon',
       impact: 110, aimTime: 20, aimVariation: 0.25, cooldown: 50, chargeTime: 4, chargeRate: 0, preferredRange: 350, maxRange: 700, preferredVisibility: 3400, visibilityGain: 350, shotEnergy: 90, energyUpkeep: 0.05, speedBase: 500,
       missRays: 19, missSpread: 8 },
-    c2_small_cannon: { vRef: 225, id: 'c2_small_cannon', type: 'weapon', zone: 'any', name: 'C2 Small Cannon', slots: 1, cost: 60, look: 'small_cannon',
+    c2_small_cannon: { id: 'c2_small_cannon', type: 'weapon', zone: 'any', name: 'C2 Small Cannon', slots: 1, cost: 60, look: 'small_cannon',
       impact: 100, aimTime: 3, aimVariation: 0.25, cooldown: 10, chargeTime: 0, chargeRate: 0, preferredRange: 150, maxRange: 350, preferredVisibility: 3100, visibilityGain: 200, shotEnergy: 70, energyUpkeep: 0.1, speedBase: 200,
       missRays: 12, missSpread: 7 },
-    c2_medium_cannon: { vRef: 275, id: 'c2_medium_cannon', type: 'weapon', zone: 'any', name: 'C2 Medium Cannon', slots: 1, cost: 80, look: 'medium_cannon',
+    c2_medium_cannon: { id: 'c2_medium_cannon', type: 'weapon', zone: 'any', name: 'C2 Medium Cannon', slots: 1, cost: 80, look: 'medium_cannon',
       impact: 560, aimTime: 20, aimVariation: 0.25, cooldown: 50, chargeTime: 0, chargeRate: 0, preferredRange: 350, maxRange: 750, preferredVisibility: 8700, visibilityGain: 500, shotEnergy: 400, energyUpkeep: 0.2, speedBase: 200,
       missRays: 19, missSpread: 8 },
-    c2_large_cannon: { vRef: 275, id: 'c2_large_cannon', type: 'weapon', zone: 'any', name: 'C2 Large Cannon', slots: 1, cost: 250, look: 'c3_artillery',
-      impact: 700, aimTime: 32, aimVariation: 0.25, cooldown: 90, chargeTime: 4, chargeRate: 0, preferredRange: 500, maxRange: 1900, preferredVisibility: 11000, visibilityGain: 3500, shotEnergy: 900, energyUpkeep: 0.2, speedBase: 500,
+    c2_large_cannon: { id: 'c2_large_cannon', type: 'weapon', zone: 'any', name: 'C2 Large Cannon', slots: 1, cost: 250, look: 'c2_pulse_laser_copy',
+      impact: 700, aimTime: 20, aimVariation: 0.25, cooldown: 70, chargeTime: 12, chargeRate: 10, preferredRange: 500, maxRange: 1700, preferredVisibility: 11000, visibilityGain: 3500, shotEnergy: 480, energyUpkeep: 0.2, speedBase: 0,
+      missRays: 19, missSpread: 7 },
+    // A laser: speedBase 0 = the shot hits the moment it leaves.
+    c2_pulse_laser: { id: 'c2_pulse_laser', type: 'weapon', zone: 'any', name: 'C2 Pulse Laser', slots: 1, cost: 250, look: 'c2_pulse_laser',
+      impact: 700, aimTime: 32, aimVariation: 0.25, cooldown: 90, chargeTime: 4, chargeRate: 0, preferredRange: 500, maxRange: 1900, preferredVisibility: 11000, visibilityGain: 3500, shotEnergy: 900, energyUpkeep: 0.2, speedBase: 0,
+      missRays: 19, missSpread: 7 },
+    c3_chaingun: { id: 'c3_chaingun', type: 'weapon', zone: 'any', name: 'C3 Small Chaingun', slots: 1, cost: 100, look: 'c3_chaingun',
+      impact: 20, aimTime: 30, aimVariation: 0.25, cooldown: 2, chargeTime: 0, chargeRate: 0, preferredRange: 750, maxRange: 900, preferredVisibility: 6100, visibilityGain: 100, shotEnergy: 70, energyUpkeep: 0.25, speedBase: 200,
+      missRays: 12, missSpread: 7 },
+    c3_medium_cannon: { id: 'c3_medium_cannon', type: 'weapon', zone: 'any', name: 'C3 Medium Cannon', slots: 1, cost: 200, look: 'c3_medium_cannon',
+      impact: 1400, aimTime: 20, aimVariation: 0.25, cooldown: 60, chargeTime: 0, chargeRate: 0, preferredRange: 1000, maxRange: 1400, preferredVisibility: 20000, visibilityGain: 500, shotEnergy: 400, energyUpkeep: 0.4, speedBase: 800,
+      missRays: 19, missSpread: 8 },
+    c3_large_cannon: { id: 'c3_large_cannon', type: 'weapon', zone: 'any', name: 'C3 Large Cannon', slots: 1, cost: 330, look: 'c3_artillery',
+      impact: 3500, aimTime: 35, aimVariation: 0.25, cooldown: 100, chargeTime: 4, chargeRate: 0, preferredRange: 500, maxRange: 1600, preferredVisibility: 20000, visibilityGain: 4000, shotEnergy: 750, energyUpkeep: 0.6, speedBase: 1200,
       missRays: 19, missSpread: 7 }
   };
 
   const shields = {
     c1_shield: { id: 'c1_shield', type: 'shield', zone: 'interior', name: 'C1 Shield', slots: 2, cost: 40, integrity: 120, energyUpkeep: 0.15, regenEnergy: 0.1 },
-    c2_shield: { id: 'c2_shield', type: 'shield', zone: 'interior', name: 'C2 Shield', slots: 5, cost: 300, integrity: 600, energyUpkeep: 0.1, regenEnergy: 0.1 }
+    c2_shield: { id: 'c2_shield', type: 'shield', zone: 'interior', name: 'C2 Shield', slots: 5, cost: 300, integrity: 600, energyUpkeep: 0.1, regenEnergy: 0.1 },
+    c3_shield: { id: 'c3_shield', type: 'shield', zone: 'interior', name: 'C3 Shield', slots: 10, cost: 900, integrity: 3700, energyUpkeep: 0.3, regenEnergy: 0.3 }
   };
 
   // Reactors and batteries (D9), interior only. energyMax adds capacity, generation is energy per second.
@@ -80,7 +105,9 @@
     c1_reactor: module('c1_reactor', 'C1 Reactor', 1, 20, 5, 0.35),
     c1_battery: module('c1_battery', 'C1 Battery', 1, 20, 100, 0),
     c2_reactor: module('c2_reactor', 'C2 Reactor', 4, 800, 10, 4),
-    c2_battery: module('c2_battery', 'C2 Battery', 3, 40, 600, 0)
+    c2_battery: module('c2_battery', 'C2 Battery', 3, 40, 600, 0),
+    c3_reactor: module('c3_reactor', 'C3 Generator', 8, 1600, 10, 12),
+    c3_battery: module('c3_battery', 'C3 Battery', 4, 120, 1150, 0)
   };
   // Devices take slots like weapons. The converter moves transferRate energy per second to an ally within range, after aimTime seconds.
   // zone 'split' = the item takes `split` slots of each kind, never of the other; `slots` is their sum (the hangar, docs/HANGAR-PLAN.md).
@@ -89,6 +116,19 @@
     energy_converter: { id: 'energy_converter', type: 'device', kind: 'converter', zone: 'any', name: 'Energy Converter', slots: 2, cost: 40, transferRate: 10, range: 130, aimTime: 20 },
     hangar: { id: 'hangar', type: 'device', kind: 'hangar', zone: 'split', name: 'Hangar', slots: 7, split: { exterior: 3, interior: 4 }, cost: 150,
       range: 50, deploySpeed: 100, space: 1000, cycle: 10, energyRate: 1 }
+  };
+
+  // Sockets: take interior slots and give exterior ones. Without an effect the slots add to the hull's own; with one they are a separate pool per effect.
+  const socket = (id, name, cost, gives, energyUpkeep) => ({ id, type: 'socket', zone: 'interior', name, slots: 2, cost, gives, energyUpkeep });
+  const sockets = {
+    mount_socket: socket('mount_socket', 'Mount Socket', 50, { slots: 3 }, 0),
+    rapidfire_socket: socket('rapidfire_socket', 'Rapidfire Socket', 100, { slots: 2, effect: 'rapidfire' }, 0.01),
+    sniper_socket: socket('sniper_socket', 'Sniper Socket', 100, { slots: 2, effect: 'sniper' }, 0.2)
+  };
+  // what a socket's slots do to a weapon in them: a stat is multiplied by `times` or raised by `plus`
+  const socketEffects = {
+    rapidfire: { name: 'Rapidfire socket', times: { aimTime: 0.4, cooldown: 0.7 }, plus: { energyUpkeep: 0.2 }, text: 'Weapons: aim time -60%, cooldown -30%, +0.2 energy/s upkeep. Socket upkeep 0.01/s.' },
+    sniper: { name: 'Sniper socket', times: { aimTime: 1.2, preferredRange: 1.25, maxRange: 1.5 }, plus: {}, text: 'Weapons: aim time +20%, preferred range +25%, maximum range +50%. Socket upkeep 0.2/s.' }
   };
 
   const rules = {
@@ -167,7 +207,7 @@
       minMove: 10                               // a new point closer than this to the current one is not assigned
     },
 
-    // Projectiles. A weapon's speedBase (map units per second) alone decides when a shot hits. minFlight / maxFlight only steer the drawn flight,
+    // Projectiles. A weapon's speedBase (map units per second, 0 = instant) alone decides when a shot hits. minFlight / maxFlight only steer the drawn flight,
     // within the projectile's own speedMin / speedMax. A shot that misses ends at a random point
     // between min and max map units from where the target was when the shot was fired.
     // hugeMiss: a shot at a craft that is jumping (9.2) always misses by a lot; no hit roll is made, only the offset (this range) is drawn.
@@ -368,7 +408,7 @@
     // The AI opponent (js/sim/ai.js). Behaviour of the fleet builder and the auto-deployment; not game balance (prices and stats live in hulls / weapons / shields).
     ai: {
       idPrefix: 'ai',                                                // craft ids "ai1", "ai2", ...
-      hullWeights: { firefly: 1, raptor: 1, bastion: 1 },                          // relative chance of each hull for the next craft (a hull missing here counts 1)
+      hullWeights: { firefly: 1, raptor: 1, bastion: 1, stegadon: 1 },                          // relative chance of each hull for the next craft (a hull missing here counts 1)
       countShare: [0.3, 1],                                          // the fleet aims at this share of the most craft the budget could pay for (lowest, highest)
       shieldChance: 0.7,                                             // chance a new craft takes a shield after its first weapon
       extraWeaponChance: 0.6,                                        // chance that each slot still free takes another weapon
@@ -381,7 +421,7 @@
     }
   };
 
-  const equipment = Object.assign({}, weapons, shields, modules, devices);   // one lookup by id
+  const equipment = Object.assign({}, weapons, shields, modules, devices, sockets);   // one lookup by id
 
   // Loadouts of the energy budget sheet (tools/balance.js budget). Reporting only, not game balance.
   const sheetLoadouts = [
@@ -400,5 +440,5 @@
   // the simulation's bloom timing: consumed after bloomTime, exploding when all three phases are over (balance.js runs this again for a balance file)
   STS.bloomRule = b => ({ fuse: b.bloomTime + b.consumeTime + b.chargeTime, active: b.bloomTime });
   rules.reactorBloom = STS.bloomRule(view.bloom);
-  STS.data = freeze({ sheetLoadouts, hulls, weapons, shields, modules, devices, equipment, rules, opponents, teamColors, teamShades, view, deploy });
+  STS.data = freeze({ sheetLoadouts, hulls, weapons, shields, modules, devices, sockets, socketEffects, equipment, rules, opponents, teamColors, teamShades, view, deploy });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

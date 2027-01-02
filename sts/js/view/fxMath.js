@@ -309,7 +309,7 @@
   const weaponKey = type => { const w = STS.data.weapons[type]; return (w && w.look) || 'small_cannon'; };
   const weaponProjectile = type => STS.projectiles.get(weaponKey(type)) || STS.projectiles.get('small_cannon');
   // The flash on a small or medium rock, when a projectile has no contact halo of its own.
-  const ROCK_FLASH = { size: 6.8, sizeFrom: 1 / 3.4, light: 1.2 };
+  const ROCK_FLASH = { size: 6.8, sizeFrom: 1 / 3.4 };
   /** What outlasts a shot, read from its projectile (the weapon's own when none is given): the fixed properties, and per surface (entry = contact phase, exit) the first
       heating effect (null without one: no scorch) and hole effect (else the standard one: the damage ray is always there). rockFlash = the first contact halo. K override and K max are the projectile's. */
   function weaponLook(type, projectile) {

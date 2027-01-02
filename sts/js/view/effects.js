@@ -29,7 +29,7 @@
   const PUFF_PLACE = `  vec4 mv = modelViewMatrix * vec4(aPos, 1.0); float dist = max(-mv.z, 0.0);
   float size = min(aSize, dist * uCap); vCol.a *= smoothstep(uNear.x, uNear.y, dist); if (vCol.a < 0.004) size = 0.0;
 `;
-  const SMOKE_CAP = 9000, SPARK_CAP = 6000, POOL_STRIDE = 34, LIT_N = 12, PROJ_CAP = 64, LIGHTS = 2, SPRITES = 64;
+  const SMOKE_CAP = 9000, SPARK_CAP = 6000, POOL_STRIDE = 34, LIT_N = 12, PROJ_CAP = 64, SPRITES = 64;
 
   function createEffects(ctx) {
     const T = ctx.T, scene = ctx.scene, camera = ctx.camera, look = ctx.look, ships = ctx.ships, V3 = T.Vector3;
@@ -266,36 +266,14 @@ void main() {
     const rmK = () => (rm() ? 0.5 : 1);                                       // reduced motion: half the particles and flashes
 
     // ================================================================ pooled flash lights (reference fxLight / launchLight / contactLight)
-    // Created before any ship material, because adding a light later recompiles every lit material.
-    const flashes = Array.from({ length: LIGHTS }, () => {
-      const light = new T.PointLight(0xffffff, 0, 10, 2); scene.add(light);
-      return { light, on: false, t: 0, dur: 1, amt: 0, curve: 1, exp: false };
-    });
-    let flashNext = 0;
-    /** One flash: curve form amt x (1 - t / dur) ^ curve (launch and contact, reference tick), or exp = the impact flash that decays as 0.002 ^ t. */
-    function flashLight(pos, color, amt, distance, dur, curve, exp) {
-      let f = flashes.find(x => !x.on);
-      if (!f) { f = flashes[flashNext]; flashNext = (flashNext + 1) % LIGHTS; }
-      f.on = true; f.t = 0; f.dur = Math.max(0.02, dur); f.amt = amt * rmK(); f.curve = curve || 1; f.exp = !!exp;
-      f.light.position.copy(pos); f.light.color.set(color); f.light.distance = Math.max(1, distance); f.light.intensity = f.amt;
-    }
-    function stepLights(dt) {
-      for (const f of flashes) {
-        if (!f.on) continue;
-        f.t += dt;
-        const I = f.exp ? f.amt * Math.pow(0.002, f.t) : f.t < f.dur ? f.amt * Math.pow(1 - f.t / f.dur, f.curve) : 0;
-        f.light.intensity = I; if (I < 0.01 || (!f.exp && f.t >= f.dur)) { f.on = false; f.light.intensity = 0; }
-      }
-    }
     const lc = [];                                                            // smoke lighting: flashes and lit shots brighten the puffs (reference updateSmokeLights)
     const _slc = new T.Color();
     function updateSmokeLights(now) {
       const u = poolNormal.mat.uniforms; let n = 0;
       lc.length = 0;
       if (poolNormal.n > 0) {
-        for (const f of flashes) { const s = f.light.intensity / 6; if (!f.on || s < 0.02) continue; lc.push([f.light.position.x, f.light.position.y, f.light.position.z, Math.max(2, f.light.distance || 30), f.light.color.r, f.light.color.g, f.light.color.b, Math.min(s, 4)]); }
         for (const v of projs) {
-          if (!v.active || v.dead) continue;
+          if (!v.active || (v.dead && !v.beam)) continue;
           for (const L of v.lights || []) {
             if (!(L.intensity > 0) || now - v.t0 < L.delay) continue;
             const fl = L.flicker > 0 ? 1 - L.flicker * (0.5 - 0.5 * Math.sin(6.2832 * L.rate * now + v.plPh)) : 1;
@@ -308,8 +286,8 @@ void main() {
       u.uN.value = lc.length; u.uGain.value = 1;
     }
 
-    const shapes = STS.view.createShapeFx({ T, scene, camera, soft, rayTex: () => dmg.rayTex, Kat, rndVec, rmK, quality: () => quality, flash: flashLight });
-    const phases = STS.view.createPhasePlayer({ shapes, T, spawn, rndVec, rmK, Kat, Kp, flash: flashLight, smoke, emit, smokeRand, smokeScale: SM.scale, smokePace: SM.speed,
+    const shapes = STS.view.createShapeFx({ T, scene, camera, soft, rayTex: () => dmg.rayTex, Kat, rndVec, rmK, quality: () => quality });
+    const phases = STS.view.createPhasePlayer({ shapes, T, spawn, rndVec, rmK, Kat, Kp, smoke, emit, smokeRand, smokeScale: SM.scale, smokePace: SM.speed,
       lens: { spawn: (...a) => waves.spawn(...a) } });             // waves is made further down
 
     // ================================================================ smoke and bursts (reference 3646-3718, 3446-3454)
@@ -366,7 +344,8 @@ void main() {
     for (let i = 0; i < caps.shots; i++) {
       const core = new T.Mesh(coreGeo, new T.MeshBasicMaterial({ color: 0xffffff })); core.renderOrder = 20; core.visible = false; scene.add(core);
       projs.push({ active: false, dead: false, id: '', wp: null, core, travel: STS.view.createTravelFx(travelKit),
-        alpha: 1, flown: 0, flight: null, S: new V3(), E: new V3(), dir: new V3(), pos: new V3(), kPt: new V3(), aim: new V3(), hasAim: false, k: 1, plPh: 0, held: [], shooter: null, shooterAt: new V3(), launched: false, exit: null });
+        alpha: 1, flown: 0, flight: null, S: new V3(), E: new V3(), dir: new V3(), pos: new V3(), kPt: new V3(), aim: new V3(), hasAim: false, k: 1, plPh: 0, held: [], shooter: null, shooterAt: new V3(), launched: false, exit: null,
+        beam: false, beamFx: null, stopAt: null, end: 0 });
     }
     let projNext = 0;
     const shipCentre = (s, out) => out.set(s.group.position.x, HOVER + s.cy, s.group.position.z);
@@ -378,15 +357,18 @@ void main() {
         else Small Cannon. Read at each shot, so a projectile changed in this browser shows at once. */
     const projectileFor = ev => ctx.projectile || STS.projectiles.get(ev.projectile || M.weaponKey(ev.weaponType)) || STS.projectiles.get('small_cannon');
 
+    /** With its group settings applied: what is drawn on the shot and on ships. The rocks are given the projectile without them. */
+    const drawnAs = projectile => STS.projectileFormat.applyGroups(projectile);
+
     /** ShotFired: take a free slot (the oldest when the pool is full), place the shot at the muzzle and play the launch effects. */
     function startShot(ev) {
       const projectile = projectileFor(ev);
       const sh = ships.get(ev.shooterId), tg = ships.get(ev.targetId); if (!sh) return;
       const wkey = M.weaponKey(ev.weaponType), wp = lookOf(ev.weaponType, projectile);
       let v = projs.find(x => !x.active);
-      if (!v) { v = projs[projNext]; projNext = (projNext + 1) % caps.shots; flushHeld(v); byProj.delete(v.id); }
+      if (!v) { v = projs[projNext]; projNext = (projNext + 1) % caps.shots; flushHeld(v); byProj.delete(v.id); if (v.beamFx) v.beamFx.hide(); }
       v.active = true; v.dead = false; v.id = ev.projectileId; v.wp = wp; v.wkey = wkey; byProj.set(v.id, v);
-      v.projectile = projectile; v.shooterId = ev.shooterId; v.targetId = ev.targetId; v.hit = !!ev.hit; v.wide = !!ev.hugeMiss;
+      v.projectile = projectile; v.drawn = drawnAs(projectile); v.shooterId = ev.shooterId; v.targetId = ev.targetId; v.hit = !!ev.hit; v.wide = !!ev.hugeMiss;
       v.t0 = ev.time; v.lt = ev.arrivesAt; v.held.length = 0; v.arrived = false; v.absorbed = false; v.exit = null; v.launched = false; v.shooter = sh; v.shooterAt.copy(sh.group.position); v.flown = 0; v.fadeShare = M.fadeShare(Math.random(), wp); v.flight = M.freeFlight(maxRangeOf(ev.weaponType), v.fadeShare); setAlpha(v, 1);
       v.through = false; v.type = ev.weaponType;
       v.plPh = Math.random() * 6.2832;
@@ -399,12 +381,17 @@ void main() {
         v.E.add(lead.set(Math.cos(tg.d.heading) * go, 0, -Math.sin(tg.d.heading) * go)); }
       else { v.hasAim = false; v.E.set(ev.to.x, HOVER + (tg ? tg.cy : sh.cy), -ev.to.y); }
       v.dir.copy(v.E).sub(v.S); v.len = Math.max(1, v.dir.length()); v.dir.multiplyScalar(1 / v.len);
-      v.speed = M.visualSpeed(wp, v.len); v.t1 = v.t0 + v.len / v.speed;       // the projectile's own speed; the simulation's hit time (lt) is apart
+      v.beam = wp.coreType === 'beam'; v.stopAt = null;
+      v.speed = v.beam ? Infinity : M.visualSpeed(wp, v.len); v.t1 = v.t0 + v.len / v.speed;       // the projectile's own speed (a beam is there at once); the simulation's hit time (lt) is apart
       if (!v.hit && !v.wide && tg) { aimMiss(v, tg, ev.weaponType); v.t1 = v.t0 + v.len / v.speed; }   // a huge miss (jumping target) keeps the simulation's point
-      if (!v.hit) missPath(v, ev.weaponType);
+      if (!v.hit && !v.beam) missPath(v, ev.weaponType);
       v.kPt.copy(v.S).addScaledVector(v.dir, v.len * 0.5); v.k = Kat(v.kPt, wp);
       v.pos.copy(v.S);
       shown.shots++; v.core.visible = false; v.travel.clear();
+      if (v.beam) {                                                           // drawn by stepBeam, once the events of this moment are in
+        if (v.hit && !ev.outcomeKnown) v.t0 = Math.max(ev.time, seenAt(ev));   // a laser weapon's result comes with the shot; a slower one's beam waits for it
+        return;
+      }
       if (v.hit && tg && !ev.outcomeKnown) {                                  // never early: the result has to be there when the shot touches
         const first = shieldDistance(v, tg, lead, true), contact = first === null ? hullDistance(v, tg, lead) : first;
         v.t0 = Math.max(ev.time, seenAt(ev) - contact / v.speed); v.t1 = v.t0 + v.len / v.speed;
@@ -421,7 +408,7 @@ void main() {
         v.S.add(moved); v.pos.copy(v.S);
         v.dir.copy(v.E).sub(v.S); v.len = Math.max(1, v.dir.length()); v.dir.multiplyScalar(1 / v.len); v.t1 = v.t0 + v.len / v.speed;
       }
-      const projectile = v.projectile, sh = v.shooter;
+      const projectile = v.drawn, sh = v.shooter;
       v.core.visible = true;
       v.core.material.color.set(v.wp.core); v.travel.start(projectile ? projectile.phases.travel : [], sh.col);
       v.lights = projectile ? projectile.phases.travel.filter(e => e.type === 'smokelight') : [];
@@ -430,7 +417,48 @@ void main() {
       launchFx(v, projectile);
       travelFx(v, projectile, sh);
       // the rocks learn of a hit's path only now, so that none breaks before the drawn shot gets to it (a miss: missPath)
-      if (v.hit && obstacles) obstacles.addShot({ id: v.id, start: v.S.clone(), dir: v.dir.clone(), len: v.len, t0: v.t0, flight: Math.max(1e-3, v.len / v.speed), type: v.type, impact: impactOf(v.type), projectile });
+      if (v.hit && obstacles) obstacles.addShot({ id: v.id, start: v.S.clone(), dir: v.dir.clone(), len: v.len, t0: v.t0, flight: Math.max(1e-3, v.len / v.speed), type: v.type, impact: impactOf(v.type), projectile: v.projectile });
+    }
+    // ================================================================ laser beams (core type 'beam'; drawn by beamFx.js)
+    /** What the travel effects of a beam are drawn from: everything at the muzzle. */
+    const beamState = v => ({ wp: v.wp, pos: v.S, core: v.S, dir: v.dir, k: v.k, distance: camera.position.distanceTo(v.kPt), alpha: 1 });
+    /** The shot: what the simulation decided about it says where the ray ends, then the rocks on the way, then everything appears at once. */
+    function launchBeam(v) {
+      v.launched = true;
+      const moved = _tmp.copy(v.shooter.group.position).sub(v.shooterAt);
+      if (moved.lengthSq() > 0) { v.S.add(moved); v.dir.copy(v.E).sub(v.S); v.len = Math.max(1, v.dir.length()); v.dir.multiplyScalar(1 / v.len); }
+      v.pos.copy(v.S);
+      for (const h of v.held.splice(0)) run(h.ev, h.fxd, v);                  // shield (stopAt: it held) and hull (stopAt: stays inside; through: goes on)
+      const free = !v.hit || v.through;                                       // a miss, or out of the far side
+      let end = v.stopAt !== null ? v.stopAt : free ? v.flight.to : v.len, stopped = !free || v.stopAt !== null;
+      if (obstacles) {                                                        // a miss ends on the first rock; a hit breaks what is on its way
+        const got = obstacles.beam({ id: v.id, start: v.S, dir: v.dir, len: end, stops: !v.hit, type: v.type, impact: impactOf(v.type), projectile: v.projectile });
+        if (got < end) { end = got; stopped = true; }
+      }
+      v.end = end; v.free = free && !stopped ? v.flight : null;
+      v.kPt.copy(v.S).addScaledVector(v.dir, Math.min(end, v.len) * 0.5); v.k = Kat(v.kPt, v.wp);
+      v.dead = true;                                                          // nothing is left to reach; the slot lives on while it fades
+      v.stopped = stopped;
+      const projectile = v.drawn;
+      // path effects are all laid at once, so start delays do not apply to them
+      v.travel.start(projectile ? projectile.phases.travel.map(e => Object.assign({}, e, { delay: 0 })) : [], v.shooter.col);
+      v.lights = projectile ? projectile.phases.travel.filter(e => e.type === 'smokelight') : [];
+      const far = v.wp.laserFar, fade = u => (v.free ? M.rangeFade(end * u, v.free) : 1);
+      // thinned over the way to the target, not over the whole ray: past the target (a miss, or out of the far side) it stays at its weakest
+      const thin = u => { const left = 1 - Math.min(1, end * u / v.len); return far + (1 - far) * left * left; };
+      // laserTravel cuts the effects short of the beam's end; each place along them keeps the strength it would have had
+      const reach = v.wp.laserTravel > 0 ? Math.min(end, v.len * v.wp.laserTravel) : end, part = end > 0 ? reach / end : 1;
+      v.travel.sweep(beamState(v), v.S, _tmp.copy(v.S).addScaledVector(v.dir, reach), u => thin(u * part) * fade(u * part));
+      v.travel.stop();
+      launchFx(v, projectile);
+    }
+    function stepBeam(v, now, dt) {
+      if (!v.launched) { if (now < v.t0) return false; launchBeam(v); }
+      v.alpha = Math.max(0, 1 - Math.max(0, now - v.t0) / v.wp.laserFade);
+      if (!v.beamFx) v.beamFx = STS.view.createBeam(Object.assign({ pixel }, travelKit));
+      v.beamFx.draw({ from: v.S, dir: v.dir, len: v.end, k: v.k, alpha: v.alpha, wp: v.wp, free: v.free, stopped: v.stopped });
+      const gone = v.travel.step(beamState(v), dt);                            // its effects dissipate at their own pace
+      return gone && v.alpha <= 0;
     }
     const maxRangeOf = type => Math.max((weaponOf(type) || {}).maxRange || 0, ctx.minRange || 0);
     /** The share of its full strength a shot is drawn with. The core is opaque until it fades, so that the halo lies over it as before. */
@@ -478,7 +506,7 @@ void main() {
       const from = shooter.group.position.clone(), moved = new V3();           // later effects ride on the launcher; a ship that is gone leaves them where it was last
       const pos = () => { if (ships.get(shooter.d.id) === shooter && !shooter.d.removed) moved.copy(shooter.group.position).sub(from); return at.clone().add(moved); };
       const force = E => { if (obstacles) obstacles.forceWave(pos().sub(at).add(from).setY(HOVER + shooter.cy), E.radius, E.force); };     // round the shooter, not the muzzle
-      phases.play(projectile.phases.launch, { noLight: true, dir, pos, speed: v.speed, wp: v.wp, owner: shooter, force });
+      phases.play(projectile.phases.launch, { dir, pos, speed: v.speed, wp: v.wp, owner: shooter, force });
     }
     function travelFx(v, projectile, shooter) {                               // particles and smoke left along the way, until this shot ends or its slot is reused
       if (!projectile) return;
@@ -499,7 +527,7 @@ void main() {
     const waitingCharge = key => charges.find(c => c.key === key && !c.fired);
     /** ev: ChargeStarted, or ShotFired of a weapon without a charge. */
     function startCharge(ev) {
-      const sh = ships.get(ev.shooterId), projectile = projectileFor(ev), lead = projectile ? projectile.preLead : 0;
+      const sh = ships.get(ev.shooterId), projectile = drawnAs(projectileFor(ev)), lead = projectile ? projectile.preLead : 0;
       if (!sh || !(lead > 0) || !projectile.phases.pre.length) return null;
       const c = { key: chargeKey(ev), type: ev.weaponType, sh, targetId: ev.targetId, t0: ev.time + Math.max(0, (ev.chargeTime || 0) - lead), time: lead,
         pos: new V3(), wp: lookOf(ev.weaponType, projectile), effects: projectile.phases.pre, stop: Infinity, fired: false, done: false, fx: null };
@@ -591,7 +619,7 @@ void main() {
       laserBlend.link(camera, [...byTarget.values()]);
     }
     function endShot(v) { v.dead = true; v.core.visible = false; v.travel.stop(); }
-    function freeSlot(v) { v.active = false; v.core.visible = false; v.travel.clear(); byProj.delete(v.id); }
+    function freeSlot(v) { v.active = false; v.core.visible = false; v.travel.clear(); if (v.beamFx) v.beamFx.hide(); byProj.delete(v.id); }
 
     const _C = new V3(), _tmp = new V3(), _loO = new V3(), _loD = new V3(), _qi = new T.Quaternion();
     const shieldUp = s => !!(s && s.d.shield && s.d.shield.up && !s.d.removed);
@@ -615,6 +643,7 @@ void main() {
     }
     function stepProjectile(v, now, dt) {
       const wp = v.wp, tg = ships.get(v.targetId);
+      if (v.beam) return stepBeam(v, now, dt);
       if (!v.launched) { if (now < v.t0) return false; launch(v); }
       if (!v.dead) {
         const flown = Math.max(0, now - v.t0) * v.speed;                      // one straight line at one speed, whatever it passes through
@@ -777,7 +806,7 @@ void main() {
 
     // ================================================================ events
     // ================================================================ destruction and damage: damageFx.js (marks, holes, smoke) and destructionFx.js (blasts, wreckage, bloom, lens)
-    const kit = { T, M, scene, camera, look, ships, spawn, flashLight, Kat, Kp, smokeRand, rndVec, rm, rmK, smoke, emit, phases, lensPass: ctx.lensPass || null, waves };
+    const kit = { T, M, scene, camera, look, ships, spawn, Kat, Kp, smokeRand, rndVec, rm, rmK, smoke, emit, phases, lensPass: ctx.lensPass || null, waves };
     const dmg = STS.view.createDamageFx(kit), dst = STS.view.createDestructionFx(kit, dmg);
     const pending = []; let clock = 0, head = 0, shown = { shots: 0, shield: 0, hull: 0 };
     const _P = new V3(), _nW = new V3(), _pW = new V3(), _lo = new V3(), _ld = new V3(), _dW = new V3(), _nL = new V3();
@@ -793,7 +822,8 @@ void main() {
     }
     function playShield(ev, fxd, v) {
       const tg = ships.get(ev.targetId), e = tg && tg.d.shield ? (shields.get(tg.d.id) || makeShield(tg)) : null;
-      if (v && fxd.mode === 'absorb' && !v.dead) {                             // the shot ends on the sphere, its trail with it
+      if (v && v.beam && fxd.mode === 'absorb' && !v.dead) { if (tg) v.stopAt = contactDistance(v, tg, 'shield'); v.absorbed = true; }
+      else if (v && fxd.mode === 'absorb' && !v.dead) {                        // the shot ends on the sphere, its trail with it
         if (tg) { v.pos.copy(v.S).addScaledVector(v.dir, contactDistance(v, tg, 'shield')); v.travel.step(travelState(v), 0); }
         v.absorbed = true; endShot(v);
       }
@@ -806,11 +836,13 @@ void main() {
     function passThrough(v) {
       v.through = true; v.flight = M.freeFlight(maxRangeOf(v.type), v.fadeShare, v.flown + v.len);
       const len = v.flight.to - v.flown - v.len;
-      if (obstacles && len > 0) obstacles.addShot({ id: v.id, start: v.E.clone(), dir: v.dir.clone(), len, t0: v.t1, flight: Math.max(1e-3, len / v.speed), type: v.type, impact: impactOf(v.type), projectile: v.projectile });
+      if (obstacles && len > 0 && !v.beam)          // (a beam meets its rocks all at once: launchBeam)
+        obstacles.addShot({ id: v.id, start: v.E.clone(), dir: v.dir.clone(), len, t0: v.t1, flight: Math.max(1e-3, len / v.speed), type: v.type, impact: impactOf(v.type), projectile: v.projectile });
     }
     function playHull(ev, fxd, v) {
       if (v && fxd.exit) passThrough(v);
       const tg = ships.get(ev.targetId); if (!tg || (tg.d.removed && !tg.d.aboard) || tg.fxGone) return;
+      if (v && v.beam && !v.dead && !fxd.exit) v.stopAt = hullDistance(v, tg, NOWHERE);
       // d.aboard: taken into a hangar before its shot was seen arriving. The hull keeps the marks of the hit; nothing flares where it was.
       const wp = v ? v.wp : lookOf(ev.weaponType);     // a shot whose visual is gone (pool overflow) gets the small cannon look
       let S, dir;
@@ -821,7 +853,7 @@ void main() {
       if (!rb) { _ld.set(-_lo.x, tg.cy - _lo.y, -_lo.z).normalize(); rb = M.rayBoxes(tg.spec.boxes, _lo, _ld); if (rb) { _dW.copy(_ld).applyQuaternion(tg.group.quaternion); dir = _dW; } }
       const trigger = ev.outcome === 'reactor_bloom';                          // this shot started a Reactor Bloom
       if (!rb) { if (trigger) dst.reactorHit(tg); return; }
-      const dW = dir.clone(), projectile = v ? v.projectile : hitProjectile(ev.weaponType);
+      const dW = dir.clone(), projectile = v ? v.drawn : drawnAs(hitProjectile(ev.weaponType));
       toWorld(tg, _nL.set(rb.pIn.x, rb.pIn.y, rb.pIn.z), _pW); rotN(tg, _lo.set(rb.nIn.x, rb.nIn.y, rb.nIn.z), _nW);
       if (!tg.d.aboard) hullContactFx(_pW, _nW, dW, projectile, wp, tg);
       const dL = _ld.clone();
@@ -835,7 +867,7 @@ void main() {
           if (!tg.d.aboard) hullExitFx(out, n, dW, projectile, wp, tg, (ref, k) => M.faceCap(tg.spec.boxes, tg.OD, rb.bOut, rb.aOut, (heat ? heat.heatSize * kOut : ref * k)) / (ref * k));
           if (fxd.marks) dmg.marks(tg, rb, dL, wp, Object.assign({ entry: false }, marks));
         };
-        if (v && !v.dead) v.exit = { at: rb.tOut, play }; else play();
+        if (v && !v.dead && !v.beam) v.exit = { at: rb.tOut, play }; else play();      // a beam: together with the contact
       }
       if (trigger) dst.reactorHit(tg);                                                                                                                                    // starts the bloom (if the condition event has not yet) and flashes the reactor
       shown.hull++;
@@ -859,20 +891,20 @@ void main() {
         case 'charge': startCharge(ev); break;
         case 'chargeEnd': cancelCharge(ev); break;
         case 'stored': followCarrier(ev); break;
-        case 'redirect': if (v) {                                             // the shot restarts from where it is and ends at the new miss point
-          if (!v.launched) { v.t0 = ev.time; launch(v); }
+        case 'redirect': if (v && !(v.beam && v.launched)) {                  // the shot restarts from where it is and ends at the new miss point
+          if (!v.launched && !v.beam) { v.t0 = ev.time; launch(v); }
           const tg = ships.get(ev.targetId);
           v.hit = false; v.wide = true; v.flown += v.S.distanceTo(v.pos); v.S.copy(v.pos); v.t0 = ev.time; v.lt = ev.arrivesAt;
           v.E.set(ev.to.x, HOVER + (tg ? tg.cy : 0), -ev.to.y); v.dir.copy(v.E).sub(v.S); v.len = Math.max(1, v.dir.length()); v.dir.multiplyScalar(1 / v.len);
           v.t1 = v.t0 + v.len / v.speed;
           if (obstacles) obstacles.cancel(v.id);
-          missPath(v, ev.weaponType);
+          if (!v.beam) missPath(v, ev.weaponType);
         } break;
         case 'arrive': if (v) v.arrived = true; break;
         case 'shield': playShield(ev, fxd, v); break;
         case 'hull': playHull(ev, fxd, v); break;
         case 'condition': dst.condition(ev); break;
-        case 'explode': dst.explode(ev); break;
+        case 'explode': dst.explode(ev); if (obstacles && obstacles.explode) obstacles.explode(ev); break;      // the rocks react with what is seen
         default: break;
       }
     }
@@ -882,7 +914,7 @@ void main() {
       if (head > 64 && head >= pending.length) { pending.length = 0; head = 0; }
       const n = dt > 0 ? Math.ceil(dt / 0.1) : 0, sub = n ? dt / n : 0;
       for (let i = 0; i < n; i++) { poolNormal.advance(sub); poolAdd.advance(sub); }
-      stepShields(dt); stepLights(dt); waves.step(dt); stepCharges(now); phases.step(dt); dmg.step(dt, now); dst.step(dt, now);
+      stepShields(dt); waves.step(dt); stepCharges(now); phases.step(dt); dmg.step(dt, now); dst.step(dt, now);
       for (const v of projs) { if (!v.active) continue; if (stepProjectile(v, now, dt) && v.dead) freeSlot(v); }
       dst.updateLens();                                                      // again: the shots have moved their distortion spheres
       stepShields(0);                                                        // shows this frame's shield reactions with the shot that caused them
@@ -894,18 +926,17 @@ void main() {
       for (const v of projs) if (v.active) freeSlot(v);
       while (charges.length) endCharge(0);
       for (const v of projs) v.held.length = 0;
-      byProj.clear(); for (const f of flashes) { f.on = false; f.light.intensity = 0; }
+      byProj.clear();
       for (const e of shields.values()) { for (const f of e.fl) releaseSprite(f.spr); e.fl.length = 0; e.rip.length = 0; e.lvl = 0; }
       waves.reset(); dmg.reset(); dst.reset(); phases.reset();
       shown = { shots: 0, shield: 0, hull: 0 };
     }
-    const stats = () => ({ projectiles: projs.reduce((a, v) => a + (v.active ? 1 : 0), 0), particles: poolNormal.n + poolAdd.n, shields: shields.size, lights: flashes.filter(f => f.on).length, queued: pending.length - head, charges: charges.filter(c => c.fx && !c.done).length, fading: charges.filter(c => c.done).length, delayed: phases.pending(), played: Object.assign({}, shown), damage: dmg.stats(), destruction: dst.stats() });
+    const stats = () => ({ projectiles: projs.reduce((a, v) => a + (v.active ? 1 : 0), 0), particles: poolNormal.n + poolAdd.n, shields: shields.size, queued: pending.length - head, charges: charges.filter(c => c.fx && !c.done).length, fading: charges.filter(c => c.done).length, delayed: phases.pending(), played: Object.assign({}, shown), damage: dmg.stats(), destruction: dst.stats() });
     function dispose() {
       shapes.dispose(); ballGeo.ball.dispose(); ballGeo.core.dispose(); dst.dispose(); dmg.dispose();
       poolNormal.dispose(); poolAdd.dispose();
       if (layer) { scene.remove(layer.quad); layer.quad.geometry.dispose(); layer.quad.material.dispose(); layer.depthMat.dispose(); layer.target.dispose(); }
-      for (const f of flashes) scene.remove(f.light);
-      for (const v of projs) { scene.remove(v.core); v.core.material.dispose(); v.travel.dispose(); }
+      for (const v of projs) { scene.remove(v.core); v.core.material.dispose(); v.travel.dispose(); if (v.beamFx) v.beamFx.dispose(); }
       for (const c of charges.splice(0)) if (c.fx) c.fx.dispose();
       for (const fx of idleCharges) fx.dispose();
       bolts.dispose();
@@ -921,9 +952,8 @@ void main() {
     const waiting = () => head < pending.length || projs.some(v => v.active && v.held.length);
     /** Share (0 to 1) of the particle pools that may be used. Particles already alive are kept; new ones are refused above the limit. Never below 200. */
     function setQuality(share) { quality = Math.max(0, Math.min(1, share)); }
-    const flash = (pos, color, amt, distance, dur) => flashLight(pos, color, amt, distance, dur, 1, true);
     const ribbons = { make: cap => look.makeRibbon(cap), vert: look.ribVert, finish: look.ribFinish, remove: travelKit.removeRibbon };     // for the fragments (asteroids.js)
-    return { ribbons, holding, waiting, renderSmoke, smoke, emit, spawn, spawnDebris, flash, rockSmoke, rockDissolve: o => dst.vanishRock(o), event, frame, reset, stats, rockImpact, setQuality, dispose, forget: dst.forget, lensActive: dst.lensActive, kappa: (pos, particle, wp) => (particle ? Kp : Kat)(pos, wp), setObstacles: o => { obstacles = o; }, wreckMeshes: dst.wreckMeshes };
+    return { ribbons, holding, waiting, renderSmoke, smoke, emit, spawn, spawnDebris, rockSmoke, rockDissolve: o => dst.vanishRock(o), event, frame, reset, stats, rockImpact, setQuality, dispose, forget: dst.forget, lensActive: dst.lensActive, kappa: (pos, particle, wp) => (particle ? Kp : Kat)(pos, wp), setObstacles: o => { obstacles = o; }, wreckMeshes: dst.wreckMeshes };
   }
 
   STS.view.createEffects = createEffects;

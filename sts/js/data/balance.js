@@ -2,11 +2,11 @@
 
    WHAT A BALANCE FILE IS
      One JSON document { format: 'sts-balance', version: 1, name, sections } holding the tunable numbers of the game in three sections:
-       combat       hulls (without their 3D model), weapons, shields, modules, devices, rules (everything in rules except rules.projectile)
+       combat       hulls (without their 3D model), weapons, shields, modules, sockets, devices, rules (everything in rules except rules.projectile)
        effects      view.kappa (effect scale vs. camera distance: the K exponents), shield, destruction, bloom, environment, asteroids, trail, highlight
        projectiles  rules.projectile (shot speed and miss spreads) (what a shot looks like is in its projectile, not here)
      A split item's `slots` is not read from a file: it is always the sum of its `split`.
-     `equipment` is not stored: it is rebuilt from weapons, shields, modules and devices. Hull ids, 3D models and the map list are not part of the balance.
+     `equipment` is not stored: it is rebuilt from weapons, shields, modules, devices and sockets. Hull ids, 3D models and the map list are not part of the balance.
 
    RULES OF A FILE
      - Partial files are fine: a value that is missing keeps the default. A key the game does not know is an ERROR (typo protection), so is a value of the wrong type,
@@ -27,7 +27,7 @@
 
   /** Which parts of STS.data each section holds. Paths are 'a.b'; a trailing { skip: [...] } lists keys left out (at any depth under that path, matched by name at that level). */
   const SECTIONS = {
-    combat: [{ path: 'hulls', skip: ['model'] }, { path: 'weapons' }, { path: 'shields' }, { path: 'modules' }, { path: 'devices' }, { path: 'rules', skip: ['projectile', 'reactorBloom'] }],
+    combat: [{ path: 'hulls', skip: ['model'] }, { path: 'weapons' }, { path: 'shields' }, { path: 'modules' }, { path: 'sockets' }, { path: 'devices' }, { path: 'rules', skip: ['projectile', 'reactorBloom'] }],
     effects: [{ path: 'view.kappa' }, { path: 'view.smoke' }, { path: 'view.shield' }, { path: 'view.destruction' }, { path: 'view.bloom' }, { path: 'view.environment' }, { path: 'view.asteroids' }, { path: 'view.trail' }, { path: 'view.highlight' }],
     projectiles: [{ path: 'rules.projectile' }]
   };
@@ -40,7 +40,7 @@
    
     'combat.shields.c1_shield.strength', 'combat.shields.c2_shield.strength'].concat(['base', 'slope', 'degradation', 'minPercent', 'maxPercent', 'distancePenaltyMax', 'distancePenaltyRangeFrac', 'deflectLossFactor', 'penetrateLossFactor'].map(k => 'combat.rules.shield.' + k));
   /** Never editable: ids and names of things the game looks up by key. */
-  const LOCKED = /(^|\.)(id|type|zone|kind|key)$/;
+  const LOCKED = /(^|\.)(id|type|zone|kind|key|gives\.effect)$/;
 
   /** [min, max] of the craft shape settings: the slider ends on the balance screen, and the limits of a file. */
   const RANGES = { modelScale: [0.25, 4], cuboids: [1, 80], explosionScaling: [0.1, 4] };
@@ -139,7 +139,7 @@
     for (const path of RETIRED) { const ks = path.split('.').slice(1), last = ks.pop(), o = getPath(data, ks.join('.')); if (o) delete o[last]; }
     sumSplits(data.devices);
     data.rules.reactorBloom = STS.bloomRule(data.view.bloom);       // follows the file's phase times
-    data.equipment = Object.assign({}, data.weapons, data.shields, data.modules, data.devices);
+    data.equipment = Object.assign({}, data.weapons, data.shields, data.modules, data.devices, data.sockets);
     return freeze(data);
   }
   function mergeInto(target, patch) { for (const k of Object.keys(patch)) { if (isObj(patch[k]) && isObj(target[k])) mergeInto(target[k], patch[k]); else target[k] = clone(patch[k]); } }

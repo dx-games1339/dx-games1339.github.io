@@ -90,13 +90,13 @@
     });
     const weapons = Object.assign({
     small_cannon: { speedBase: 500,
-      vRef: 225, id: 'small_cannon', type: 'weapon', zone: 'any', name: 'Small Cannon', slots: 1, cost: 30, look: 'small_cannon',
+      id: 'small_cannon', type: 'weapon', zone: 'any', name: 'Small Cannon', slots: 1, cost: 30, look: 'small_cannon',
       impact: 110, aimTime: 8, aimVariation: 0.25, cooldown: 3,
       preferredRange: 500, maxRange: 2000, preferredVisibility: 2000,
       visibilityGain: 200
     },
     medium_cannon: { speedBase: 500,
-      vRef: 275, id: 'medium_cannon', type: 'weapon', zone: 'any', name: 'Medium Cannon', slots: 2, cost: 60, look: 'medium_cannon',
+      id: 'medium_cannon', type: 'weapon', zone: 'any', name: 'Medium Cannon', slots: 2, cost: 60, look: 'medium_cannon',
       impact: 240, aimTime: 12, aimVariation: 0.25, cooldown: 6,
       preferredRange: 750, maxRange: 3000, preferredVisibility: 3400,
       visibilityGain: 400,
@@ -772,6 +772,13 @@
       return (rs.every(r => r.ok === false && r.reason) && c.weapons[0].target === null && SIM.assignTarget(duel(['small_cannon'], 400), 'p1-a', 0, 'p2-b').ok) || JSON.stringify(rs);
     });
     t('a target can be a damaged craft (it stays a valid enemy)', () => { const w = duel(['small_cannon'], 400); SIM.setCondition(w, 'p2-b', 'damaged'); return SIM.assignTarget(w, 'p1-a', 0, 'p2-b').ok; });
+    t('a laser (speedBase 0) hits in the tick it leaves, and nothing stays in flight', () => {
+      const w = duel(['c2_pulse_laser', 'c2_battery', 'c2_battery'], 500, { hullA: 'bastion' }); w.byId.get('p1-a').energy = w.byId.get('p1-a').energyMax; SIM.assignTarget(w, 'p1-a', 0, 'p2-b');
+      let events = [];
+      for (let i = 0; i < 2000 && !ofType(events, 'ShotFired').length; i++) events = go(w, 1);
+      const shot = ofType(events, 'ShotFired')[0], got = ofType(events, 'ProjectileArrived')[0];
+      return (shot && got && got.time === shot.time && shot.arrivesAt === shot.time && !w.projectiles.length) || JSON.stringify(events.map(e => e.type));
+    });
     t('a weapon with no target never aims or fires', () => { const w = duel(['small_cannon'], 400); w.events.drain(); const e = go(w, 400); return (e.length === 0 && w.byId.get('p1-a').weapons[0].state === 'idle') || JSON.stringify(e[0]); });
     t('aim time is rolled once per aim, within 6 to 10 s (Small) and 9 to 15 s (Medium), for many seeds', () => {
       let lo = { small_cannon: 99, medium_cannon: 99 }, hi = { small_cannon: 0, medium_cannon: 0 };
@@ -1981,7 +1988,7 @@
       const M = FX(); return (near(M.fadeShare(0), 0.10) === true && near(M.fadeShare(0.5), 0.25) === true && near(M.fadeShare(1), 0.40) === true) || 'bad';
     });
     t('a projectile sets its own fly-past shares, in either order; C3 Artillery flies on 40 to 65%', () => {
-      const M = FX(), c3 = M.weaponLook('c2_large_cannon');
+      const M = FX(), c3 = M.weaponLook('c2_large_cannon', STS.projectiles.get('c3_artillery'));
       return (near(M.fadeShare(0, { passMin: 80, passMax: 20 }), 0.2) === true && near(M.fadeShare(0, c3), 0.4) === true && near(M.fadeShare(1, c3), 0.65) === true) || [c3.passMin, c3.passMax].join();
     });
     t('a free-flying shot is at full strength up to the maximum range and fades to nothing over its share of it', () => {
@@ -2113,9 +2120,15 @@
 
     g('Demo (Launch Demo)');
     const demoB = () => STS.demo.createBattle();
-    t('the demo is the Demo Candidate3 scenario: every craft of it on its 4000 x 3000 map, marked as a demo, with nothing to go back to', () => { const b = demoB();
-      return (b.demo === true && !b.back && b.map.id === 'scenario:Open Space' && b.width === 4000 && b.height === 3000 && STS.demoScenario.name === 'Demo Candidate3'
+    t('the demo is the scenario of data/demo-scenario.js: every craft of it on its map, marked as a demo, with nothing to go back to', () => { const b = demoB();
+      return (b.demo === true && !b.back && b.map.id === 'scenario:' + STS.demoScenario.map.name && b.width === STS.demoScenario.map.width && b.height === STS.demoScenario.map.height
         && b.crafts.length === STS.demoScenario.ships.length) || JSON.stringify([b.mapId, b.crafts.length]); });
+    t('the Constructor\'s copy of the demo is a scenario of its own: another name, the same battle, and editing it leaves the demo as it was', () => {
+      const before = JSON.stringify(STS.demoScenario), r = STS.demo.copyScenario();
+      if (!r.ok) return r.error;
+      const same = JSON.stringify(STS.scenario.toBattle(r.doc).battle.crafts) === JSON.stringify(demoB().crafts), renamed = r.doc.name !== STS.demoScenario.name;
+      r.doc.ships[0].equipment.length = 0; r.doc.ships[0].config.role = 'x'; r.doc.ships.length = 1; r.doc.map.items.length = 0; r.doc.map.zones[0].x = 0;
+      return (same && renamed && JSON.stringify(STS.demoScenario) === before && STS.demo.copyScenario().doc.ships.length > 1) || JSON.stringify([same, renamed]); });
     t('every launch is a new battle object with the same start', () => demoB() !== demoB() && JSON.stringify(demoB()) === JSON.stringify(demoB()));
     t('a demo world starts and runs for 5 minutes of simulated time without trouble', () => {
       const w = SIM.createWorld(demoB(), 3, { autonomy: true }); for (let i = 0; i < 3000; i++) { SIM.step(w); w.events.drain(); }
@@ -2210,9 +2223,9 @@
         const j = s => JSON.stringify(AI.buildFleet(s, 1000, { mapId: 'open_space' }));
         return (j(5) === j(5) && new Set(seeds.slice(0, 20).map(j)).size >= 15) || 'not seeded';
       });
-      t('both hulls appear in AI fleets, and fleets differ in size', () => {
+      t('every hull a 1000-point fleet can arm appears in AI fleets, and fleets differ in size', () => {
         const fs = seeds.map(s => AI.buildFleet(s, 1000)); const hulls = new Set(fs.flatMap(f => f.map(c => c.hull))), sizes = new Set(fs.map(f => f.length));
-        return (hulls.size === Object.keys(DATA().hulls).length && sizes.size >= 3) || JSON.stringify([...hulls, ...sizes]);
+        return (hulls.size === Object.values(DATA().hulls).filter(h => h.cost < 1000).length && sizes.size >= 3) || JSON.stringify([...hulls, ...sizes]);
       });
       t('configs are separate objects (changing one craft never changes another or the default)', () => { const f = AI.buildFleet(8, 1000); f[0].config.role = 'x'; return (f.length < 2 || f[1].config.role !== 'x') && STS.fleet.defaultConfig().role === 'scout'; });
       const fleets = seeds.map(s => ({ s, open: AI.buildFleet(s, 1000, { mapId: 'open_space' }), rocks: AI.buildFleet(s, 1000, { mapId: 'asteroid_field' }) }));
