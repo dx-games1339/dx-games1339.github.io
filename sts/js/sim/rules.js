@@ -418,7 +418,30 @@
     return mine[1] + '-' + codes.get(mine[2].toLowerCase());
   }
 
-  STS.rules = { weaponGroups, weaponCode, energySheet,
+  // ---------- power presets (spec 8.11) ----------
+  // A craft holds rules.energy.presetCount presets. One is null (empty) or a list beside `equipment`: true (on) or false (off)
+  // for a part that can be switched, null for one that cannot.
+  const switchable = def => !!def && (def.type === 'weapon' || def.type === 'shield' || def.type === 'device');
+  const blankPreset = equipment => equipment.map(id => (switchable(STS.data.equipment[id]) ? true : null));
+  /** A copy with every slot present, or null when all are empty. Throws on presets that do not match the equipment. */
+  function readPresets(equipment, presets) {
+    if (presets === undefined) return null;
+    const count = STS.data.rules.energy.presetCount, bad = () => { throw new Error('The power presets are not valid.'); };
+    if (!Array.isArray(presets) || presets.length > count) bad();
+    const out = Array.from({ length: count }, (_, k) => {
+      const p = presets[k];
+      if (p === null || p === undefined) return null;
+      if (!Array.isArray(p) || p.length !== equipment.length
+        || !p.every((v, i) => (switchable(STS.data.equipment[equipment[i]]) ? typeof v === 'boolean' : v === null))) bad();
+      return p.slice();
+    });
+    return out.some(Boolean) ? out : null;
+  }
+  /** The presets after parts were added (they are on) or removed (`keep`: the indices that stay). */
+  const presetsAfterAdd = (presets, equipment) => presets && presets.map(p => p && p.concat(blankPreset(equipment.slice(p.length))));
+  const presetsAfterKeep = (presets, keep) => presets && presets.map(p => p && keep.map(k => p[k]));
+
+  STS.rules = { switchable, blankPreset, readPresets, presetsAfterAdd, presetsAfterKeep, weaponGroups, weaponCode, energySheet,
     rangeAccuracy, visibilityAccuracy, hitChance, inRange, rollHits, aimTime,
     exposureLeft, visibility, addExposure,
     penetrationChance, newShieldState, stackShields, resolveShieldHit, stepShieldRegen,

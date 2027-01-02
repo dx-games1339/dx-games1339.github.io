@@ -50,6 +50,7 @@
       case 'MarkerPlaced': return ev.craftId + ': marker ' + STS.data.decisions.markerTypes[ev.markerType].name + (ev.number ? ' ' + ev.number : '');
       case 'MarkerModified': return ev.craftId + ': marker ' + STS.data.decisions.markerTypes[ev.markerType].name + (ev.number ? ' ' + ev.number : '') + ' changed';
       case 'ConverterHalted': return ev.craftId + ' \u2192 ' + ev.targetId + ': energy transfer stopped, ' + (ev.reason === 'full' ? 'receiver full' : 'out of range');
+      case 'PowerPresetStarted': return ev.craftId + ' is applying power preset ' + (ev.preset + 1);
       case 'PowerSwitched': return ev.craftId + ' switched ' + ev.ids.length + (ev.ids.length === 1 ? ' part ' : ' parts ') + ev.mode;
       case 'ActionSet': return ev.craftId + ': action ' + ev.actionType + ' set';
       case 'ActionEnded': return ev.craftId + ': action ' + ev.actionType + ' ' + ev.reason;

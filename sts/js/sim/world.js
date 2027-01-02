@@ -27,6 +27,7 @@
     CraftOnline: 'CraftOnline',                       // { craftId }
     CraftStored: 'CraftStored',                       // { craftId, carrierId, hangarId }: a craft was taken into a hangar (hangar.js)
     CraftReleased: 'CraftReleased',                   // { craftId, carrierId, hangarId, x, y }: a craft left a hangar
+    PowerPresetStarted: 'PowerPresetStarted',         // { craftId, preset (0-based), ids, endTick }
     PowerSwitchStarted: 'PowerSwitchStarted',         // { craftId, mode ('on'|'off'), ids, endTick }
     PowerSwitched: 'PowerSwitched',                   // { craftId, mode, ids }
     ConverterBeamStarted: 'ConverterBeamStarted',     // { craftId, converterId, targetId }
@@ -83,7 +84,7 @@
     const socks = STS.rules.placeSlots(hull, src.equipment || [], src.placement).socks.filter((s, i) => eq[i] && eq[i].type === 'weapon');
     // the scenario's weapon groups, in the order of the weapons; without them no weapon carries a number
     const groups = src.weaponGroups && STS.rules.weaponGroups(src.equipment, src.weaponGroups).filter(n => n);
-    return {
+    const craft = {
       id: src.id, craftId: src.craftId, owner: src.owner, team: src.team, ...STS.fleet.craftValuesOf(src.config), placeholder: !!src.placeholder,
       hull: src.hull, hullDef: hull, integrity: hull.integrity,
       equipment: (src.equipment || []).slice(),       // every installed part, also those with no state of their own (reactors, batteries)
@@ -99,6 +100,8 @@
       offlineUntil: 0, wasOffline: false,             // offline while world.tick < offlineUntil
       partsOff: [],                                   // ids of switched-off parts (energy.js)
       power: null,                                    // the running power switch { mode, ids, endTick }
+      powerPresets: STS.rules.readPresets(src.equipment || [], src.powerPresets) || Array(STS.data.rules.energy.presetCount).fill(null),
+      presetRun: null,                                // a power preset being applied { uid, preset, endTick, parts: [{ id, mode, endTick }] }
       shieldIds: shieldDefs.map(d => d.id),          // installed shields; part ids '<craft id>-s<index>'
       shield: shieldDefs.length ? STS.rules.newShieldState({ integrity: pool.max }) : null,   // their one pool
       weapons: eq.filter(e => e && e.type === 'weapon').map((e, i) => ({
@@ -127,6 +130,8 @@
       task: null,                                    // what the craft chose at its last thinking cycle
       jump: null                                     // { phase ('prep'|'flight'), from, to, dist, speed, startedTick, flightTick, ... } while jumping
     };
+    STS.sim.startInPresetOne(craft);
+    return craft;
   }
 
   /** Build the world from STS.state.battle. Crafts keep the battle's order everywhere (this is what makes runs reproducible). */

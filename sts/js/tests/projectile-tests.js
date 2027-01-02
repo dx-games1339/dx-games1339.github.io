@@ -154,7 +154,7 @@
     const lib = store => STS.projectileLibrary.create({ files: () => STS.projectileFiles, storage: () => store });
     const stored = (...list) => JSON.stringify({ format: 'sts-projectiles', version: 1, projectiles: list });
     const ids = l => l.list().map(x => x.id).join();
-    t('the standard projectiles come from the library', () => (ids(STS.projectiles) === 'c2_large_cannon,c2_pulse_laser,c2_pulse_laser_copy,c3_artillery,c3_chaingun,c3_medium_cannon,hydra,large_cannon,medium_cannon,neon_5,neon_6,neon_projectile_1,neon_projectile_2,neon_projectile_3,neon_projectile_4,riptide,small_cannon' && STS.projectiles.get('small_cannon').name === 'Small Cannon') || ids(STS.projectiles));
+    t('the standard projectiles come from the library', () => (ids(STS.projectiles) === 'c2_large_cannon,c2_pulse_laser_copy,c3_artillery,c3_chaingun,c3_medium_cannon,hydra,large_cannon,medium_cannon,neon_5,neon_6,neon_projectile_1,neon_projectile_2,neon_projectile_3,neon_projectile_4,riptide,small_cannon' && STS.projectiles.get('small_cannon').name === 'Small Cannon') || ids(STS.projectiles));
     t('asteroid impact: C3 artillery breaks rocks into fragments, the C2 Large Cannon disintegrates them, every other projectile gets contact and exit; the weapon and the Force Wave are its defaults', () => {
       const list = STS.projectiles.list().map(x => STS.projectiles.get(x.id)), c3 = list.find(p => p.id === 'c3_artillery');
       const wave = c3.phases.launch.find(e => e.type === 'forcewave');
@@ -167,7 +167,7 @@
     });
     t('a saved projectile is there for a library loaded later from the same storage', () => {
       const store = memory(), r = lib(store).save(sample()), after = lib(store);
-      return (r.ok && ids(after) === 'c2_large_cannon,c2_pulse_laser,c2_pulse_laser_copy,c3_artillery,c3_chaingun,c3_medium_cannon,hydra,large_cannon,medium_cannon,neon_5,neon_6,neon_projectile_1,neon_projectile_2,neon_projectile_3,neon_projectile_4,riptide,small_cannon,test_shot' && after.get('test_shot').name === 'Test shot') || r.errors.join('; ') || ids(after);
+      return (r.ok && ids(after) === 'c2_large_cannon,c2_pulse_laser_copy,c3_artillery,c3_chaingun,c3_medium_cannon,hydra,large_cannon,medium_cannon,neon_5,neon_6,neon_projectile_1,neon_projectile_2,neon_projectile_3,neon_projectile_4,riptide,small_cannon,test_shot' && after.get('test_shot').name === 'Test shot') || r.errors.join('; ') || ids(after);
     });
     t('Riptide and Hydra are standard projectiles with their Arena effects', () => {
       const got = ['riptide', 'hydra'].map(id => { const p = STS.projectiles.get(id);
@@ -180,16 +180,16 @@
     t('a tuned standard projectile replaces the standard one, and removing it resets it', () => {
       const l = lib(memory()), p = l.get('small_cannon'); p.coreLen = 2; l.save(p);
       const tuned = l.get('small_cannon').coreLen, listed = l.list().length, r = l.remove('small_cannon');
-      return (tuned === 2 && listed === 17 && r.ok && l.get('small_cannon').coreLen === 0.9) || tuned + ' ' + listed + ' ' + r.errors.join();
+      return (tuned === 2 && listed === 16 && r.ok && l.get('small_cannon').coreLen === 0.9) || tuned + ' ' + listed + ' ' + r.errors.join();
     });
     t('a stored projectile that fails the check is skipped, named and kept', () => {
       const store = memory(stored({ id: 'broken_one' }, sample())), l = lib(store), before = ids(l), why = l.problems().join();
       l.save(Object.assign(sample(), { id: 'second' }));
-      return (before === 'c2_large_cannon,c2_pulse_laser,c2_pulse_laser_copy,c3_artillery,c3_chaingun,c3_medium_cannon,hydra,large_cannon,medium_cannon,neon_5,neon_6,neon_projectile_1,neon_projectile_2,neon_projectile_3,neon_projectile_4,riptide,small_cannon,test_shot' && why.includes('broken_one') && store.text.includes('broken_one')) || before + ' | ' + why;
+      return (before === 'c2_large_cannon,c2_pulse_laser_copy,c3_artillery,c3_chaingun,c3_medium_cannon,hydra,large_cannon,medium_cannon,neon_5,neon_6,neon_projectile_1,neon_projectile_2,neon_projectile_3,neon_projectile_4,riptide,small_cannon,test_shot' && why.includes('broken_one') && store.text.includes('broken_one')) || before + ' | ' + why;
     });
     t('storage that cannot be read as a list is not written over', () => {
       const store = memory('{not json'), l = lib(store), r = l.save(sample());
-      return (!r.ok && store.text === '{not json' && l.problems().length === 1 && ids(l) === 'c2_large_cannon,c2_pulse_laser,c2_pulse_laser_copy,c3_artillery,c3_chaingun,c3_medium_cannon,hydra,large_cannon,medium_cannon,neon_5,neon_6,neon_projectile_1,neon_projectile_2,neon_projectile_3,neon_projectile_4,riptide,small_cannon') || store.text;
+      return (!r.ok && store.text === '{not json' && l.problems().length === 1 && ids(l) === 'c2_large_cannon,c2_pulse_laser_copy,c3_artillery,c3_chaingun,c3_medium_cannon,hydra,large_cannon,medium_cannon,neon_5,neon_6,neon_projectile_1,neon_projectile_2,neon_projectile_3,neon_projectile_4,riptide,small_cannon') || store.text;
     });
     t('a save the browser refuses says so', () => {
       const r = lib({ getItem: () => null, setItem() { throw new Error('quota'); } }).save(sample());
@@ -197,7 +197,7 @@
     });
     t('blocked storage leaves the standard projectiles', () => {
       const l = STS.projectileLibrary.create({ files: () => STS.projectileFiles, storage: () => { throw new Error('blocked'); } });
-      return (ids(l) === 'c2_large_cannon,c2_pulse_laser,c2_pulse_laser_copy,c3_artillery,c3_chaingun,c3_medium_cannon,hydra,large_cannon,medium_cannon,neon_5,neon_6,neon_projectile_1,neon_projectile_2,neon_projectile_3,neon_projectile_4,riptide,small_cannon' && !l.save(sample()).ok) || ids(l);
+      return (ids(l) === 'c2_large_cannon,c2_pulse_laser_copy,c3_artillery,c3_chaingun,c3_medium_cannon,hydra,large_cannon,medium_cannon,neon_5,neon_6,neon_projectile_1,neon_projectile_2,neon_projectile_3,neon_projectile_4,riptide,small_cannon' && !l.save(sample()).ok) || ids(l);
     });
 
     t('a beam\u2019s size scales the widths of its travel effects, least widths on screen too, and changes nothing else', () => {
@@ -233,7 +233,7 @@
     });
     t('renaming keeps the id', () => {
       const l = lib(memory()), id = addTo(l, 'One'), p = l.get(id); p.name = 'Two'; l.save(p);
-      return (l.get(id).name === 'Two' && l.list().length === 18) || ids(l);
+      return (l.get(id).name === 'Two' && l.list().length === 17) || ids(l);
     });
     t('a standard projectile cannot be renamed', () => {
       const l = lib(memory()), p = l.get('small_cannon'); p.name = 'Mine'; l.save(p);
@@ -888,6 +888,17 @@
         });
       });
       return all || 'a value fell through its floor';
+    });
+    t('a balance file that names the removed C2 Pulse Laser projectile gets C2 Laser Blue', () => {
+      const file = { format: 'sts-balance', version: 1, sections: { combat: { weapons: { c2_pulse_laser: { look: 'c2_pulse_laser' } } } } };
+      const r = STS.balance.validate(file);
+      return r.ok && r.changed === 0 || J(r);
+    });
+    t('Apply to effects: the effects take the group\u2019s values, the group is gone, and the shot is drawn the same', () => {
+      const p = make({ travel: [{ type: 'halo', color: '#ff0000', size: 4 }], contact: [{ type: 'halo', color: '#ff0000', size: 4 }] }, { travel: { size: 2 }, contact: { hue: -141 } });
+      const before = J(p), one = F().bakeGroup(p, 'contact'), both = F().bakeGroup(one, 'travel');
+      return (J(p) === before && !one.groups.contact && one.groups.travel.size === 2 && one.phases.contact[0].color !== '#ff0000' && one.phases.travel[0].size === 4
+        && both.groups === undefined && F().validate(both).ok && J(both.phases) === J(F().applyGroups(p).phases)) || J(both);
     });
     t('a setting that is not a group setting is refused', () => !F().validate({ id: 'x', name: 'X', phases: {}, groups: { travel: { wobble: 2 } } }).ok
       && !F().validate({ id: 'x', name: 'X', phases: {}, groups: { later: { size: 2 } } }).ok

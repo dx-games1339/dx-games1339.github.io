@@ -4,7 +4,7 @@
    runs from head to tail over every hull every few seconds (it is drawn again, see-through, over the hull, and gets a pixel floor so small craft show it).
    Ship frame: +Z nose, +Y up, origin at the lowest point of the hull; the group sits at (x, hover, -y) and turns about Y.
    const look = STS.view.createShipLook({ T, scene, camera, viewHeight() -> px, teamColor(i) -> css colour });
-   look.make(d) -> s   look.place(s)   look.edgeMat (the shared edge material)   look.remove(s)   look.step(dt, ships)   look.setLabels(bool)   look.dispose()
+   look.make(d) -> s   look.place(s)   look.edgeMat (the shared edge material)   look.remove(s)   look.step(dt, ships, realDt, tactical, selectedId)   look.setLabels(bool)   look.dispose()
    look.makeRibbon(cap) / ribVert / ribFinish and look.LOGD (the logarithmic-depth shader chunks) are shared with the combat effects (effects.js).
    d = { id, hull, team, x, y, heading, speed?, maxSpeed?, label?, state?, shield? } (see battlefield.js; shield = { up, frac } is read by effects.js).
    d.state ('intact' | 'damaged' | 'disabled' | 'bloom' | 'destroyed', default intact) is the plain marking of a craft's condition: hull colour,
@@ -223,13 +223,13 @@ void main() {
     }
 
     // ---- per frame: highlight sweep, trails, engine glow ----
-    function stepHighlight(dt, ships) {
+    function stepHighlight(dt, ships, selectedId) {
       if (!ctx.reducedMotion || !ctx.reducedMotion()) hlClock += dt;
       const cyc = Math.max(HL.interval, HL.dur), p = (hlClock % cyc) / HL.dur, active = HL.on && p < 1 && !(ctx.reducedMotion && ctx.reducedMotion());
       const pxK = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, ctx.viewHeight());
-      const ringOpacity = STS.settings.get('shipRings') ? STS.settings.get('ringOpacity') : 0; camera.getWorldDirection(_fwd);
+      const rings = STS.settings.get('shipRings'), ringOpacity = STS.settings.get('ringOpacity'); camera.getWorldDirection(_fwd);
       for (const s of ships) {
-        sizeRing(s, ringOpacity);
+        sizeRing(s, STS.effectShown(rings, s.d.id, selectedId) ? ringOpacity : 0);
         if (stripped(s)) s.label.visible = false;
         const u = s.hlU;
         if (!active || s.d.removed || s.fxGone || !s.group.visible) { u.uHlStr.value = 0; s.hlGlow.visible = false; for (const x of s.xray) x.visible = false; continue; }
@@ -250,7 +250,10 @@ void main() {
       }
     }
     /** dt = visual seconds since the last call (simulated seconds in a battle, so a paused battle freezes the trails). */
-    function step(dt, ships, realDt, tactical) { stepHighlight(dt, ships); shipFx.step(dt, realDt, tactical); }
+    function step(dt, ships, realDt, tactical, selectedId) {
+      const list = Array.from(ships);                               // `ships` may be an iterator, and is walked once here
+      stepHighlight(dt, list, selectedId); shipFx.step(dt, realDt, tactical, selectedId);
+    }
 
     function dispose() {
       for (const o of [soft, ringTex, unitBox, unitEdges, planeGeo, edgeMat, prism, prismEdges]) o.dispose();

@@ -82,7 +82,7 @@
       for (let i = 0; i <= steps; i++) {
         const now = i * STEP, dt = i ? STEP : 0;
         const a = ships.get('a'); if (!a.fxGone) { a.d.x = -60 + now; look.place(a); }      // a moving craft leaves a trail
-        look.step(dt, ships.values(), dt, true);
+        look.step(dt, ships.values(), dt, 'all');
         ast.frame(now, dt); timed.advance(now, dt); fx.frame(now, dt);
         fx.renderSmoke(renderer);
         renderer.render(scene, camera);

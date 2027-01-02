@@ -13,7 +13,8 @@
    STS.projectileFormat = { FORMAT, VERSION, PHASES, PROPERTIES, ASTEROID, TYPES, MAX_EFFECTS, IGNORED,
                             effect(type, phase, settings) -> a complete effect,
                             typesFor(phase), rowsFor(type, phase), editPhase(list, phase, op, i, arg) -> a new list,
-                            GROUP_ROWS, applyGroups(projectile) -> the projectile as drawn on the shot and on ships,
+                            GROUP_ROWS, bakeGroup(projectile, phase) -> the group written into the effects,
+                            applyGroups(projectile) -> the projectile as drawn on the shot and on ships,
                             validate(projectile) -> { ok, errors, ignored, value } }
    validate never changes its argument. `value` is a complete copy (missing settings and phases filled in), or null when not ok. */
 (function (root) {
@@ -586,6 +587,22 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
     return out;
   }
 
+  /** A group's settings with every one it leaves out at its neutral value. */
+  const filled = g => GROUP_ROWS.reduce((out, row) => { out[row.key] = g[row.key] === undefined ? row.def : g[row.key]; return out; }, {});
+
+  /** "Apply to effects": a copy with one phase's group settings written into its effects and that group gone. The projectile
+      is then drawn the same everywhere without them, asteroid impacts included. No group for the phase: gives itself. */
+  function bakeGroup(original, key) {
+    const g = original.groups && original.groups[key];
+    if (!g) return original;
+    const tidy = e => { for (const k in e) if (typeof e[k] === 'number') e[k] = Math.round(e[k] * 1e6) / 1e6; return e; };
+    const out = Object.assign({}, original, { phases: Object.assign({}, original.phases), groups: Object.assign({}, original.groups) });
+    if (changes(g)) out.phases[key] = original.phases[key].map(e => tidy(adjusted(e, filled(g))));
+    delete out.groups[key];
+    if (!Object.keys(out.groups).length) delete out.groups;
+    return out;
+  }
+
   function applyGroups(original) {
     let p = original;
     if (p && p.coreType === 'beam' && p.laserSize > 0 && p.laserSize !== 1) {
@@ -597,9 +614,7 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
     for (const phase of PHASES) {
       const g = p.groups[phase.key];
       if (!changes(g)) continue;
-      const full = {};
-      for (const row of GROUP_ROWS) full[row.key] = g[row.key] === undefined ? row.def : g[row.key];
-      out.phases[phase.key] = p.phases[phase.key].map(e => adjusted(e, full));
+      out.phases[phase.key] = p.phases[phase.key].map(e => adjusted(e, filled(g)));
     }
     return out;
   }
@@ -643,5 +658,5 @@ accum: { name: 'Accumulation (forming ball)', ph: 'p', rows: [
     return out;
   }
 
-  STS.projectileFormat = Object.freeze({ allows, GROUP_ROWS, applyGroups, FORMAT, VERSION, PHASES, PROPERTIES, ASTEROID, TYPES, MAX_EFFECTS, IGNORED, effect, validate, typesFor, rowsFor, editPhase });
+  STS.projectileFormat = Object.freeze({ allows, GROUP_ROWS, bakeGroup, applyGroups, FORMAT, VERSION, PHASES, PROPERTIES, ASTEROID, TYPES, MAX_EFFECTS, IGNORED, effect, validate, typesFor, rowsFor, editPhase });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

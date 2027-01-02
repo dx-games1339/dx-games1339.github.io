@@ -17,6 +17,7 @@
       jump: { rangeFrac: 0.20, prepTime: 45 },  // range as a share of the diagonal D; seconds of preparation (jumps are unused, D12)
       // Visual only: generator formula (1 standard, 2 tornado), size class (see view.classes) and seed of the generated model.
       // modelScale (size of every cuboid, so of the whole craft; 1 = class diameter) and cuboids (their number) are editable on the Game balance screen.
+      // hardpoints (in model, optional): how many mount hardpoints the generator places for shots to leave from; none = shots leave ahead of the nose.
       model: { formula: 1, cls: 0, seed: 20240607 },      // Corvette class (reference sizes): bounding diameter 6
       // Hit location (spec 8.10.8): how often each part is the one that is hit. composition.hull is the HULL SIZE, not the hull integrity above.
       composition: { hull: 200, internals: [{ id: 'reactor', size: 50 }] },
@@ -28,7 +29,7 @@
       turnTime: 12,                                // seconds for a 180 degree turn
       energyMax: 130, moveUpkeep: 0.15,
       jump: { rangeFrac: 0.30, prepTime: 80 },
-      model: { formula: 1, cls: 1, seed: 40417 },         // Frigate class
+      model: { formula: 1, cls: 1, seed: 40417, hardpoints: 2 },         // Frigate class
       composition: { hull: 300, internals: [{ id: 'reactor', size: 50 }] },
       dangerZone: { small: 150, large: 300 }
     },
@@ -38,7 +39,7 @@
       turnTime: 12,
       energyMax: 140, moveUpkeep: 0.2,
       jump: { rangeFrac: 0.40, prepTime: 120 },
-      model: { formula: 1, cls: 2, seed: 1028 },         // Cruiser class
+      model: { formula: 1, cls: 2, seed: 1028, hardpoints: 3 },         // Cruiser class
       composition: { hull: 500, internals: [{ id: 'reactor', size: 80 }] },
       dangerZone: { small: 200, large: 350 }
     },
@@ -49,7 +50,7 @@
       turnTime: 15,
       energyMax: 1000, moveUpkeep: 1.2,
       jump: { rangeFrac: 0.50, prepTime: 160 },
-      model: { formula: 1, cls: 3, seed: 3052 },          // Battleship class, scaled to a bounding diameter of 65
+      model: { formula: 1, cls: 3, seed: 3052, hardpoints: 4 },          // Battleship class, scaled to a bounding diameter of 65
       composition: { hull: 800, internals: [{ id: 'reactor', size: 100 }] },
       dangerZone: { small: 250, large: 400 }
     }
@@ -79,7 +80,7 @@
       impact: 700, aimTime: 20, aimVariation: 0.25, cooldown: 70, chargeTime: 12, chargeRate: 10, preferredRange: 500, maxRange: 1700, preferredVisibility: 11000, visibilityGain: 3500, shotEnergy: 480, energyUpkeep: 0.2, speedBase: 0,
       missRays: 19, missSpread: 7 },
     // A laser: speedBase 0 = the shot hits the moment it leaves.
-    c2_pulse_laser: { id: 'c2_pulse_laser', type: 'weapon', zone: 'any', name: 'C2 Pulse Laser', slots: 1, cost: 250, look: 'c2_pulse_laser',
+    c2_pulse_laser: { id: 'c2_pulse_laser', type: 'weapon', zone: 'any', name: 'C2 Pulse Laser', slots: 1, cost: 250, look: 'c2_pulse_laser_copy',
       impact: 700, aimTime: 32, aimVariation: 0.25, cooldown: 90, chargeTime: 4, chargeRate: 0, preferredRange: 500, maxRange: 1900, preferredVisibility: 11000, visibilityGain: 3500, shotEnergy: 900, energyUpkeep: 0.2, speedBase: 0,
       missRays: 19, missSpread: 7 },
     c3_chaingun: { id: 'c3_chaingun', type: 'weapon', zone: 'any', name: 'C3 Small Chaingun', slots: 1, cost: 100, look: 'c3_chaingun',
@@ -136,7 +137,7 @@
     matchBudget: { min: 100, max: 5000, step: 100 },   // limits for the Match Configuration screen (spec 3.3); step is only the spinner increment
     maxFleet: 10,
     // Energy (spec 8.11): how long a craft that cannot pay its upkeep stays offline, how long switching a part takes, how often upkeep is paid, how long shots are remembered
-    energy: { offlineSeconds: 30, powerSwitchSeconds: 10, upkeepPeriod: 1, shotLogSeconds: 30 },
+    energy: { offlineSeconds: 30, presetCount: 4, presetSeconds: 60, upkeepPeriod: 1, shotLogSeconds: 30 },
 
     // 8.8.2 extra visibility: every shot adds the weapon's visibilityGain points. After `first` s without a gain the extra is multiplied
     // by `keep`, again `second` s later and `third` s after that; `reset` s later it is gone
@@ -238,6 +239,9 @@
   // Battlefield view, all visual. Lengths in map units, sizes in screen pixels.
   // Visual settings. Taken from the reference arena (scaling_arena_v12), which has authority over the earlier look.
   const view = {
+    // Mount hardpoints (view/shipModel.js places them, view/hardpoints.js uses them). lift: distance off the hull, map units.
+    // refire: a second shot from one hardpoint sooner than this (simulated seconds) leaves from its top point.
+    hardpoints: { lift: 0.05, refire: 0.3, line: 30 },   // line: length of the "Hardpoints" UI effect's lines, from the hull outward
     // Ship classes of the reference: bounding diameters in map units, names, and the default cuboid count of each class.
     classes: { od: [6, 11.2, 20.8, 38.7, 72], names: ['Corvette', 'Frigate', 'Cruiser', 'Battleship', 'Dreadnought'], defaultN: [6, 9, 13, 18, 26] },
     hover: 2,                                                         // ships float this far above the map plane
@@ -421,6 +425,8 @@
     }
   };
 
+  // how long a part takes to switch (spec 8.11); reactors, batteries and sockets cannot be switched
+  for (const e of [weapons, shields, devices].flatMap(Object.values)) Object.assign(e, { powerOnTime: 10, powerOffTime: 8 });
   const equipment = Object.assign({}, weapons, shields, modules, devices, sockets);   // one lookup by id
 
   // Loadouts of the energy budget sheet (tools/balance.js budget). Reporting only, not game balance.

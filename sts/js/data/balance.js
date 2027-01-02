@@ -34,7 +34,7 @@
   /** Numbers that must stay whole (counts and slots), matched against the full path. */
   const INTEGER = /(^|\.)(slots\.exterior|slots\.interior|split\.exterior|split\.interior|slots|cost|cuboids|missRays|N|count|Count|cells|Cells|pieces|Pieces|puffs|pool|sprites|maxFleet|maxStepsPerFrame|zoneRays|maxDecals|maxHoles)$/;
   /** Settings the game no longer has. Files saved before their removal still load; the value is ignored. */
-  const RETIRED = [...['firefly', 'raptor', 'bastion'].map(k => 'combat.hulls.' + k + '.ceasefireEnergy'), 'combat.rules.energy.ceasefireEnergy', 'combat.rules.visibilityDebuff', ...['c1_cannon', 'c1_medium_cannon', 'c1_large_cannon', 'c2_small_cannon', 'c2_medium_cannon', 'c2_large_cannon'].map(k => 'combat.weapons.' + k + '.visibilityIncrease'), 'effects.view.shield.radSmallSize', 'effects.view.shield.radSmallMul', 'effects.view.shield.radMidSize', 'effects.view.shield.radMidMul', 'effects.view.shield.radBigSize', 'effects.view.shield.radBigMul', 'effects.view.shield.bastionOfRaptor', 'effects.view.destruction.classScale', 'combat.rules.reactorBloom', 'combat.rules.maxShieldsPerCraft', 'combat.rules.movement.turnSizeFactor',
+  const RETIRED = ['combat.rules.energy.powerSwitchSeconds', ...['firefly', 'raptor', 'bastion'].map(k => 'combat.hulls.' + k + '.ceasefireEnergy'), 'combat.rules.energy.ceasefireEnergy', 'combat.rules.visibilityDebuff', ...['c1_cannon', 'c1_medium_cannon', 'c1_large_cannon', 'c2_small_cannon', 'c2_medium_cannon', 'c2_large_cannon'].map(k => 'combat.weapons.' + k + '.visibilityIncrease'), 'effects.view.shield.radSmallSize', 'effects.view.shield.radSmallMul', 'effects.view.shield.radMidSize', 'effects.view.shield.radMidMul', 'effects.view.shield.radBigSize', 'effects.view.shield.radBigMul', 'effects.view.shield.bastionOfRaptor', 'effects.view.destruction.classScale', 'combat.rules.reactorBloom', 'combat.rules.maxShieldsPerCraft', 'combat.rules.movement.turnSizeFactor',
     'combat.hulls.firefly.turnValue', 'combat.hulls.raptor.turnValue', 'combat.hulls.bastion.turnValue', 'combat.modules.medium_battery_array',
     'combat.hulls.firefly.crossingTime', 'combat.hulls.raptor.crossingTime', 'combat.hulls.bastion.crossingTime', 'combat.rules.movement.accelFrac', 'combat.rules.movement.jumpSpeedFrac', 'projectiles.rules.projectile.speedFrac',
    
@@ -106,7 +106,8 @@
       // Any well-formed id: custom projectiles load after this file, and a missing one is drawn as Small Cannon.
       if (/^combat\.weapons\.\w+\.look$/.test(path) && !/^[a-z0-9_]{1,40}$/.test(patch)) { problems.push(path + ': not a projectile id'); return; }
       if (/^#[0-9a-fA-F]{6}$/.test(base) && !/^#[0-9a-fA-F]{6}$/.test(patch)) { problems.push(path + ': expected a colour like #ff8800'); return; }
-      leaves.push([path, base, patch]);
+      // The C2 Pulse Laser projectile is gone: a file saved while a weapon used it gets C2 Laser Blue.
+      leaves.push([path, base, /\.look$/.test(path) && patch === 'c2_pulse_laser' ? 'c2_pulse_laser_copy' : patch]);
     } else if (typeof base === 'boolean') {
       if (typeof patch !== 'boolean') problems.push(path + ': expected true or false'); else leaves.push([path, base, patch]);
     } else problems.push(path + ': cannot be set');

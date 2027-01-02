@@ -36,13 +36,30 @@
   const STATS = [['evaluationRadius', 'Evaluation range', ' u'], ['intelligence', 'Intelligence'], ['preferredRange', 'Preferred range', ' u'],
     ['aggression'], ['caution'], ['opportunism'], ['focus'], ['responsiveness'], ['authority'], ['minFireEnergy', 'Minimum energy to fire', '%']];
 
-  /* The line under the console's title: the hull, the role in brackets and an information mark. Its popup holds the craft's stats,
+  /** The star that marks a craft as a favourite (STS.favourites). text: a word beside it. -> { el, update(craft | undefined) } */
+  STS.ui.createFavouriteStar = function ({ text: word = '' } = {}) {
+    let id = '';
+    const icon = h('span', { 'aria-hidden': 'true' });
+    const el = h('button', { type: 'button', class: 'craft-fav' + (word ? ' craft-fav-wide' : ''), 'aria-label': 'Favourite',
+      onclick: () => { if (id) { STS.favourites.toggle(id); show(); } } }, icon, word ? h('span', null, word) : null);
+    function show() {
+      const on = STS.favourites.has(id);
+      text(icon, on ? '\u2605' : '\u2606');
+      el.setAttribute('aria-pressed', String(on));
+      el.title = on ? 'Remove from favourites' : 'Mark as favourite';
+    }
+    el.hidden = true;
+    return { el, update(c) { id = c ? c.id : ''; el.hidden = !c; if (c) show(); } };
+  };
+
+  /* The line under the console's title: the hull, the role in brackets, an information mark and the favourite star. Its popup holds the craft's stats,
      the hits it has taken, its role labels and the markers it is assigned to; a marker is pointed at (it lights up on the map) or pressed (opens its info).
      Part of the dock, so only large screens have it.
      STS.ui.createCraftSummary({ choose(markerId), chosen() }) -> { el, update(world, craft | undefined), pointed() }   hidden without a craft */
   STS.ui.createCraftSummary = function (opts) {
     const name = h('span'), mark = h('button', { type: 'button', class: 'craft-info', 'aria-label': 'Craft stats' }, 'i');
-    const el = h('div', { class: 'craft-summary' }, name, mark);
+    const star = STS.ui.createFavouriteStar();
+    const el = h('div', { class: 'craft-summary' }, name, mark, star.el);
     el.hidden = true;
     let craft = null, world = null, shown = '', pointed = null;
     const rows = () => STATS.map(([key, label, unit]) => [label || STS.data.decisions.craftValues[key].label,
@@ -55,10 +72,13 @@
     const markers = () => world.markers.filter(m => world.tick < m.deadlineTick && m.assignees.includes(craft.id));
     // kept and filled in place, so that a redraw does not take a button from under the pointer or the keyboard
     const stats = h('dl', { class: 'tip-stats' }), tags = h('ul', { class: 'tip-tags' }), list = h('ul', { class: 'tip-markers' }),
-      taken = h('ul', { class: 'tip-tags' });
-    const box = h('div', { class: 'tip-craft' }, h('b', null, 'Craft stats'), stats, h('h4', null, 'Markers'), list, h('h4', null, 'Hits taken'), taken, h('h4', null, 'Role labels'), tags);
+      taken = h('ul', { class: 'tip-tags' }), effects = h('ul', { class: 'tip-tags' });
+    const box = h('div', { class: 'tip-craft' }, h('b', null, 'Craft stats'), stats, h('h4', null, 'Markers'), list, h('h4', null, 'Hits taken'), taken, h('h4', null, 'Role labels'), tags, h('h4', null, 'Status'), effects);
     const items = new Map();                                        // marker id -> { li, button }
     const none = h('li', { class: 'tip-none' }, 'None');
+    /** The effects on the craft now: [text]. */
+    const status = () => craft.presetRun && craft.presetRun.parts[0].endTick === null
+      ? ['Applying power preset: Preset ' + (craft.presetRun.preset + 1) + ', ' + Math.max(0, Math.ceil((craft.presetRun.endTick - world.tick) * world.dt - 1e-9)) + ' s'] : [];
     function item(id) {
       let it = items.get(id);
       if (it) return it;
@@ -76,6 +96,8 @@
       taken.replaceChildren(...(got.length ? got.map(t => h('li', null, t)) : [h('li', { class: 'tip-none' }, 'None')]));
       const own = STS.mind.tagsOf(craft);
       tags.replaceChildren(...(own.length ? own.map(t => h('li', null, t)) : [h('li', { class: 'tip-none' }, 'None')]));
+      const now = status();
+      effects.replaceChildren(...(now.length ? now.map(t => h('li', null, t)) : [h('li', { class: 'tip-none' }, 'None')]));
       const nodes = markers().map(m => {
         const it = item(m.id);
         text(it.button, STS.mind.markerName(m));
@@ -92,10 +114,11 @@
     function update(w, c) {
       world = w; craft = c && c.mind ? c : null;
       el.hidden = !craft;
+      star.update(craft);
       if (!craft) return;
       const hull = (craft.hullDef || STS.data.hulls[craft.hull]).name;
       text(name, hull + ' (' + STS.fleet.roleName(craft.mind.role) + ')');
-      const now = JSON.stringify([craft.id, rows(), STS.mind.tagsOf(craft), markers().map(m => m.id), opts.chosen(), hits()]);
+      const now = JSON.stringify([craft.id, rows(), STS.mind.tagsOf(craft), markers().map(m => m.id), opts.chosen(), hits(), status()]);
       if (now !== shown) { shown = now; STS.ui.tooltip.refresh(mark); }     // an open tooltip follows the chosen craft
     }
     /** The marker whose button is under the pointer or has the focus, while it is still to be seen. */

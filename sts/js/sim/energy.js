@@ -3,7 +3,9 @@
    pay goes offline for rules.energy.offlineSeconds. An offline craft does not move, pays nothing and keeps generating.
 
    POWER SWITCHING (spec 8.11). craft.partsOff holds the ids of switched-off parts (weapon id, '<craft id>-s<index>', converter id, hangar id). A switch
-   takes rules.energy.powerSwitchSeconds and applies at its end; one runs at a time per craft (craft.power = { mode, ids, endTick }). A switched-off part
+   takes the part's powerOnTime or powerOffTime (the longest of the parts named) and applies at its end; one runs at a time per craft (craft.power =
+   { mode, ids, endTick }). Power presets (craft.presetRun): for rules.energy.presetSeconds the parts that will change are unusable, then each
+   switches in its own time; the parts that do not change can still be switched by other orders. A switched-off part
    pays no upkeep; a switched-off weapon does not aim or fire; a switched-off shield is taken out of the
    shield pool: the capacity drops, charge above the new capacity is lost, and it must be recharged after switching on again (D7, spec 8.11). */
 (function (root) {
@@ -16,8 +18,12 @@
 
   const shieldPartId = (c, i) => c.id + '-s' + i;
   const isOff = (c, id) => c.partsOff.includes(id);
-  const isBusy = (c, id) => !!c.power && c.power.ids.includes(id);
-  const activeShields = c => c.shieldIds.filter((_, i) => !isOff(c, shieldPartId(c, i))).map(id => STS.data.shields[id]);
+  const presetPart = (c, id) => (c.presetRun ? c.presetRun.parts.find(p => p.id === id) : undefined);
+  const isBusy = (c, id) => (!!c.power && c.power.ids.includes(id)) || !!presetPart(c, id);
+  /** A shield held by a preset gives no shield although it is not off yet. */
+  const isHeld = (c, id) => { const p = presetPart(c, id); return !!p && p.mode === 'off'; };
+  const shieldDefs = (c, keep) => c.shieldIds.filter((_, i) => keep(shieldPartId(c, i))).map(id => STS.data.shields[id]);
+  const activeShields = c => shieldDefs(c, id => !isOff(c, id) && !isHeld(c, id));
   const shieldOn = c => activeShields(c).length > 0;
   /** After a switch: the pool holds only what is switched on. Charge above the new capacity is lost; new capacity starts empty. */
   function refreshShield(c) {
@@ -28,6 +34,89 @@
   /** QUIRK 9.6: a part being switched (on or off) is held by the switch itself; the "override" task flag is ignored. */
   const weaponUsable = (c, w) => !isOff(c, w.id) && !isBusy(c, w.id);
   const hasPoweredWeapon = weaponUsable;
+
+  /** The installed part (data.equipment) behind a part id. */
+  function partDef(c, id) {
+    const w = c.weapons.find(x => x.id === id);
+    if (w) return STS.data.weapons[w.type];
+    const s = c.shieldIds.findIndex((_, i) => shieldPartId(c, i) === id);
+    if (s >= 0) return STS.data.shields[c.shieldIds[s]];
+    const d = (c.converters || []).concat(c.hangars || []).find(x => x.id === id);
+    return d && STS.data.devices[d.type];
+  }
+  const switchTicks = (world, c, id, mode) => Math.round(partDef(c, id)[mode === 'on' ? 'powerOnTime' : 'powerOffTime'] / world.dt);
+  /** For each installed item, in the order of c.equipment, its part id or null (numbered as in world.js makeCraft). */
+  function equipmentPartIds(c) {
+    let weapon = 0, shield = 0, converter = 0, hangar = 0;
+    return c.equipment.map(id => {
+      const e = STS.data.equipment[id];
+      if (!e) return null;
+      return e.type === 'weapon' ? c.weapons[weapon++].id : e.type === 'shield' ? shieldPartId(c, shield++)
+        : e.kind === 'converter' ? c.converters[converter++].id : e.kind === 'hangar' ? c.hangars[hangar++].id : null;
+    });
+  }
+  /** The parts a preset would change: [{ id, mode }]. */
+  function presetChanges(c, index) {
+    const preset = c.powerPresets[index], ids = equipmentPartIds(c);
+    if (!preset) return [];
+    return ids.flatMap((id, i) => (id === null || preset[i] === null || preset[i] !== isOff(c, id) ? [] : [{ id, mode: preset[i] ? 'on' : 'off' }]));
+  }
+  /** What is happening to a part: null, or { mode, endTick, waiting } (waiting: held by a preset's countdown, not switching yet). */
+  function switchOf(c, id) {
+    if (c.power && c.power.ids.includes(id)) return { mode: c.power.mode, endTick: c.power.endTick, waiting: false };
+    const p = presetPart(c, id);
+    return p ? { mode: p.mode, endTick: p.endTick === null ? c.presetRun.endTick : p.endTick, waiting: p.endTick === null } : null;
+  }
+
+  /** A craft starts a battle in its first preset. When that one is empty, "everything on" is recorded as it (spec 8.11). */
+  function startInPresetOne(c) {
+    if (!c.powerPresets[0]) c.powerPresets[0] = STS.rules.blankPreset(c.equipment);
+    const ids = equipmentPartIds(c);
+    c.partsOff = ids.filter((id, i) => id !== null && c.powerPresets[0][i] === false);
+    refreshShield(c);
+  }
+
+  /** Start the countdown of a preset. False when it changes nothing. */
+  function startPreset(world, c, index, uid) {
+    const parts = presetChanges(c, index).map(p => Object.assign(p, { endTick: null }));
+    if (!parts.length) return false;
+    c.presetRun = { uid, preset: index, endTick: world.tick + Math.round(ENERGY().presetSeconds / world.dt), parts };
+    refreshShield(c);
+    world.events.emit('PowerPresetStarted', { craftId: c.id, preset: index, ids: parts.map(p => p.id), endTick: c.presetRun.endTick });
+    return true;
+  }
+  /** Drop a running preset. Parts that have switched stay switched; the rest are as they were. */
+  function cancelPreset(c) {
+    c.presetRun = null;
+    refreshShield(c);
+  }
+  function stepPreset(world, c) {
+    const run = c.presetRun;
+    if (!run || world.tick < run.endTick) return;
+    // the switch orders go out when the countdown is over; an offline craft gets them when it is back
+    if (run.parts[0].endTick === null) {
+      if (isOffline(world, c)) return;
+      for (const p of run.parts) {
+        p.endTick = world.tick + switchTicks(world, c, p.id, p.mode);
+        world.events.emit('PowerSwitchStarted', { craftId: c.id, mode: p.mode, ids: [p.id], endTick: p.endTick });
+      }
+      return;
+    }
+    const done = run.parts.filter(p => world.tick >= p.endTick);
+    if (!done.length) return;
+    run.parts = run.parts.filter(p => !done.includes(p));
+    if (!run.parts.length) c.presetRun = null;
+    for (const mode of ['off', 'on']) {
+      const ids = done.filter(p => p.mode === mode).map(p => p.id);
+      if (!ids.length) continue;
+      setOff(c, ids, mode);
+      world.events.emit('PowerSwitched', { craftId: c.id, mode, ids });
+    }
+    refreshShield(c);
+  }
+  const setOff = (c, ids, mode) => {
+    c.partsOff = mode === 'off' ? [...new Set(c.partsOff.concat(ids))] : c.partsOff.filter(id => !ids.includes(id));
+  };
 
   /** Every part of a craft that can be switched: [{ id, kind: 'weapon'|'shield'|'converter'|'hangar', upkeep, converter, off, busy }]. */
   function powerParts(c) {
@@ -50,17 +139,20 @@
     if (isOffline(world, c)) return no('offline');
     const known = new Set(powerParts(c).map(p => p.id)), list = [...new Set(ids || [])];
     if (!list.length || !list.every(id => known.has(id))) return no('unknown part');
+    if (list.some(id => presetPart(c, id))) return no('applying a power preset');   // the other parts stay free to switch
     if (list.some(id => isBusy(c, id))) return no('busy');
-    c.power = { mode, ids: list, endTick: world.tick + Math.round(ENERGY().powerSwitchSeconds / world.dt) };
+    c.power = { mode, ids: list, endTick: world.tick + Math.max(...list.map(id => switchTicks(world, c, id, mode))) };
     world.events.emit('PowerSwitchStarted', { craftId, mode, ids: list.slice(), endTick: c.power.endTick });
     return { ok: true };
   }
 
   /** Per craft, every tick: finish a switch whose time is over (also while offline: the time keeps running). */
   function stepCraftPower(world, c) {
-    if (!c.power || world.tick < c.power.endTick || c.condition === 'destroyed') return;
+    if (c.condition === 'destroyed') return;
+    stepPreset(world, c);
+    if (!c.power || world.tick < c.power.endTick) return;
     const { mode, ids } = c.power;
-    c.partsOff = mode === 'off' ? [...new Set(c.partsOff.concat(ids))] : c.partsOff.filter(id => !ids.includes(id));
+    setOff(c, ids, mode);
     c.power = null;
     refreshShield(c);
     world.events.emit('PowerSwitched', { craftId: c.id, mode, ids });
@@ -73,7 +165,8 @@
     for (const w of c.weapons) if (!isOff(c, w.id)) use += STS.rules.weaponDef(w).energyUpkeep || 0;
     for (const id of c.equipment || []) { const e = STS.data.equipment[id]; if (e && e.gives) use += e.energyUpkeep || 0; }
     const charging = sim.shieldRegenerating(world, c);
-    for (const def of activeShields(c)) use += (def.energyUpkeep || 0) + (charging ? def.regenEnergy || 0 : 0);
+    for (const def of shieldDefs(c, id => !isOff(c, id))) use += def.energyUpkeep || 0;   // a held shield still draws its upkeep
+    if (charging) for (const def of activeShields(c)) use += def.regenEnergy || 0;
     return use;
   }
 
@@ -98,7 +191,8 @@
   }
 
   Object.assign(sim, { isOffline, energyFraction, energyUse, stepCraftEnergy,
-    activeShields, shieldOn, weaponUsable, hasPoweredWeapon, powerParts, partsToSwitchOff, switchParts, stepCraftPower });
+    activeShields, shieldOn, weaponUsable, hasPoweredWeapon, powerParts, partsToSwitchOff, switchParts, stepCraftPower,
+    equipmentPartIds, presetChanges, switchOf, startInPresetOne, startPreset, cancelPreset });
   sim.craftSteps.push(stepCraftEnergy, stepCraftPower);                                // order: energy, then switching
   sim.aboardSteps.push(stepCraftEnergy, stepCraftPower);
 })(typeof globalThis !== 'undefined' ? globalThis : window);

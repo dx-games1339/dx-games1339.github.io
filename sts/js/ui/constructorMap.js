@@ -139,7 +139,7 @@
       if (doc.ships.length >= 100) return say('A scenario can have at most 100 ships.', true);
       change(() => {                                                // into the team's deployment zone, side by side
         const team = Number(side.value), z = doc.zones[team], n = doc.ships.filter(s => s.team === team).length;
-        sel = 's' + (doc.ships.push({ hull, team, ...(custom ? { loadout: custom } : {}), equipment: made ? made.equipment.slice() : B.DEFAULT_GEAR.slice(), config: made ? STS.fleet.copyConfig(made.config) : STS.fleet.defaultConfig(), ...(made && made.placement ? { placement: made.placement.slice() } : {}), ...(made && made.weaponGroups ? { weaponGroups: made.weaponGroups.slice() } : {}), x: z.x, y: Math.max(0, Math.min(doc.height, z.y + (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 120)), heading: team ? 180 : 0 }) - 1);
+        sel = 's' + (doc.ships.push({ hull, team, ...(custom ? { loadout: custom } : {}), equipment: made ? made.equipment.slice() : B.DEFAULT_GEAR.slice(), config: made ? STS.fleet.copyConfig(made.config) : STS.fleet.defaultConfig(), ...(made && made.placement ? { placement: made.placement.slice() } : {}), ...(made && made.weaponGroups ? { weaponGroups: made.weaponGroups.slice() } : {}), ...(made && made.powerPresets ? { powerPresets: made.powerPresets.map(p => p && p.slice()) } : {}), x: z.x, y: Math.max(0, Math.min(doc.height, z.y + (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 120)), heading: team ? 180 : 0 }) - 1);
       });
     };
     const shipFile = h('input', { type: 'file', accept: 'application/json,.json', hidden: true, onchange: () => {
@@ -198,11 +198,12 @@
     const gearEditor = STS.ui.createGearEditor({
       add: (id, placement) => change(() => {
         const o = get(sel); o.equipment.push(id); o.placement = placement;
+        if (o.powerPresets) o.powerPresets = STS.rules.presetsAfterAdd(o.powerPresets, o.equipment);
         if (o.weaponGroups) o.weaponGroups = STS.rules.weaponGroups(o.equipment, o.weaponGroups.concat(0));
       }),
       remove: i => change(() => { const o = get(sel), hull = o.loadout || STS.data.hulls[o.hull], keep = STS.rules.keptAfterRemoval(hull, o.equipment, i, o.placement), now = STS.rules.settledPlaces(hull, o.equipment, o.placement);
         o.placement = keep.map(k => now[k]);
-        o.equipment = keep.map(k => o.equipment[k]); if (o.weaponGroups) o.weaponGroups = keep.map(k => o.weaponGroups[k]); }),
+        o.equipment = keep.map(k => o.equipment[k]); if (o.powerPresets) o.powerPresets = STS.rules.presetsAfterKeep(o.powerPresets, keep); if (o.weaponGroups) o.weaponGroups = keep.map(k => o.weaponGroups[k]); }),
       setGroup: (i, number) => change(() => {
         const o = get(sel), groups = STS.rules.weaponGroups(o.equipment, o.weaponGroups);
         groups[i] = number; o.weaponGroups = groups;

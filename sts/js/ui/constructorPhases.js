@@ -80,7 +80,7 @@
     const F = STS.projectileFormat;
 
     /** One set of adjustments for every effect of a phase. The effects' own rows keep showing their own values. */
-    function groupBlock(phase) {
+    function groupBlock(phase, redraw) {
       const key = phase.key;
       const value = r => { const g = (get().groups || {})[key]; return g && g[r.key] !== undefined ? g[r.key] : r.def; };
       const rows = F.GROUP_ROWS.map(r => row(r, 'proj-g-' + key + '-' + r.key, () => value(r), v => {
@@ -96,10 +96,15 @@
         delete p.groups[key];
         if (save(p)) show();
       } }, 'Reset group settings');
-      const about = 'Adjusts every effect of this phase at once, on top of each effect\u2019s own settings, which stay as they are. Damage marks keep their colour and size, and asteroid impacts are not changed.';
+      const apply = h('button', { type: 'button', class: 'btn btn-sm', 'aria-label': 'Apply to effects: ' + phase.name, onclick: () => {
+        const p = get();
+        if (!p.groups || !p.groups[key]) return;
+        if (save(F.bakeGroup(p, key))) redraw();
+      } }, 'Apply to effects');
+      const about = 'Adjusts every effect of this phase at once, on top of each effect\u2019s own settings, which stay as they are until you press Apply to effects: that writes the result into them and sets these back to neutral, with no way back. Damage marks keep their colour and size. Asteroid impacts change only after Apply to effects.';
       const el = h('details', { class: 'proj-effect', 'data-group': key, ontoggle: () => { phaseOpen['group-' + key] = el.open; } },
         h('summary', null, h('span', { class: 'proj-name' }, 'Group settings'), info('group settings', about)),
-        h('div', { class: 'proj-rows' }, rows.map(c => c.el), h('div', { class: 'proj-actions' }, reset)));
+        h('div', { class: 'proj-rows' }, rows.map(c => c.el), h('div', { class: 'proj-actions' }, apply, reset)));
       el.open = !!phaseOpen['group-' + key];
       return { el, show };
     }
@@ -154,7 +159,7 @@
         (target ? target.querySelector(op === 'add' || op === 'remove' ? 'summary' : '[data-op="' + op + '"]') : typeSelect).focus();
       }
 
-      const groups = groupBlock(phase);
+      const groups = groupBlock(phase, () => draw());
       const count = h('span', { class: 'proj-count' });
       const effects = h('div', { class: 'proj-effects' });
       const types = F.typesFor(key);

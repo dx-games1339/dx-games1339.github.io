@@ -62,7 +62,13 @@
     group('constants', 'Constants', constants);
     const mine = (d.roleDefaults || {})[roleId] || {};                 // a role file's own defaults
     for (const g of groups) for (const r of g.rows) if (r.key in mine) r.def = mine[r.key];
-    return groups;
+    // the role's main behaviour constants (data.mainConstants) make the first group, under plain names, and leave their own groups
+    const all = new Map(groups.flatMap(g => g.rows).map(r => [r.key, r]));
+    const main = ((d.mainConstants || {})[roleId] || []).filter(([key]) => all.has(key)).map(([key, label]) => Object.assign(all.get(key), { label }));
+    if (!main.length) return groups;
+    const moved = new Set(main);
+    for (const g of groups) g.rows = g.rows.filter(r => !moved.has(r));
+    return [{ id: 'main', title: 'Main behaviour constants', rows: main }].concat(groups);
   }
 
   const cache = new WeakMap();                                   // decision data -> role id -> Map(key -> row); an edit gives new data

@@ -344,7 +344,7 @@ void main() {
     for (let i = 0; i < caps.shots; i++) {
       const core = new T.Mesh(coreGeo, new T.MeshBasicMaterial({ color: 0xffffff })); core.renderOrder = 20; core.visible = false; scene.add(core);
       projs.push({ active: false, dead: false, id: '', wp: null, core, travel: STS.view.createTravelFx(travelKit),
-        alpha: 1, flown: 0, flight: null, S: new V3(), E: new V3(), dir: new V3(), pos: new V3(), kPt: new V3(), aim: new V3(), hasAim: false, k: 1, plPh: 0, held: [], shooter: null, shooterAt: new V3(), launched: false, exit: null,
+        alpha: 1, flown: 0, flight: null, S: new V3(), origin: new V3(), mount: null, E: new V3(), dir: new V3(), pos: new V3(), kPt: new V3(), aim: new V3(), hasAim: false, k: 1, plPh: 0, held: [], shooter: null, shooterAt: new V3(), launched: false, exit: null,
         beam: false, beamFx: null, stopAt: null, end: 0 });
     }
     let projNext = 0;
@@ -360,8 +360,21 @@ void main() {
     /** With its group settings applied: what is drawn on the shot and on ships. The rocks are given the projectile without them. */
     const drawnAs = projectile => STS.projectileFormat.applyGroups(projectile);
 
+    // ---------------------------------------------------------------- mount hardpoints (hardpoints.js): where a shot leaves a craft that has them
+    const sequencer = STS.view.hardpoints.createSequencer(STS.data.view.hardpoints.refire);
+    const reserved = new Map();                                               // chargeKey -> the hardpoint token of a charge whose shot is still to come
+    const mountsOf = sh => (sh.spec && sh.spec.mounts && sh.spec.mounts.length) || 0;
+    const _mt = new V3(), _mq = new T.Quaternion();
+    /** Choose the point of the token's hardpoint on a craft standing at `origin` that is to shoot at the world point `at`; the world point goes to `out`. */
+    function mountPoint(sh, token, origin, at, keep, out) {
+      _mt.copy(at).sub(origin).applyQuaternion(_mq.copy(sh.group.quaternion).invert());
+      const name = STS.view.hardpoints.pick(sh.spec, token, _mt, keep);
+      out.copy(sh.spec.mounts[token.index][name]).applyQuaternion(sh.group.quaternion).add(origin);
+      return name;
+    }
+
     /** ShotFired: take a free slot (the oldest when the pool is full), place the shot at the muzzle and play the launch effects. */
-    function startShot(ev) {
+    function startShot(ev, charge) {
       const projectile = projectileFor(ev);
       const sh = ships.get(ev.shooterId), tg = ships.get(ev.targetId); if (!sh) return;
       const wkey = M.weaponKey(ev.weaponType), wp = lookOf(ev.weaponType, projectile);
@@ -372,14 +385,23 @@ void main() {
       v.t0 = ev.time; v.lt = ev.arrivesAt; v.held.length = 0; v.arrived = false; v.absorbed = false; v.exit = null; v.launched = false; v.shooter = sh; v.shooterAt.copy(sh.group.position); v.flown = 0; v.fadeShare = M.fadeShare(Math.random(), wp); v.flight = M.freeFlight(maxRangeOf(ev.weaponType), v.fadeShare); setAlpha(v, 1);
       v.through = false; v.type = ev.weaponType;
       v.plPh = Math.random() * 6.2832;
-      const h = sh.d.heading, fwd = 0.4 * sh.OD;
-      v.S.set(ev.from.x + Math.cos(h) * fwd, HOVER + sh.cy, -(ev.from.y + Math.sin(h) * fwd));
       v.to2 = ev.to;
       const lead = _lead.set(0, 0, 0);
       if (v.hit && tg) { const b = tg.spec.boxes; v.aim.copy(M.aimPoint(b, Math.random(), Math.random(), Math.random(), Math.random())); v.hasAim = true; toWorld(tg, v.aim, v.E);
         const go = (tg.d.speed || 0) * Math.max(0, seenAt(ev) - ev.time);      // lead a moving craft: where it will be when the shot gets there
         v.E.add(lead.set(Math.cos(tg.d.heading) * go, 0, -Math.sin(tg.d.heading) * go)); }
       else { v.hasAim = false; v.E.set(ev.to.x, HOVER + (tg ? tg.cy : sh.cy), -ev.to.y); }
+      v.mount = null;
+      if (mountsOf(sh)) {                                                     // from a hardpoint: the one the charge glow is on, else the next
+        const key = chargeKey(ev), def = weaponOf(ev.weaponType), token = reserved.get(key) || sequencer.next(ev.shooterId, mountsOf(sh), ev.time, !!(def && def.chargeTime > 0));
+        reserved.delete(key);
+        v.origin.set(ev.from.x, HOVER, -ev.from.y);
+        v.mount = { token, point: mountPoint(sh, token, v.origin, v.E, null, v.S) };
+        if (charge) { charge.token = token; charge.point = v.mount.point; }
+      } else {
+        const h = sh.d.heading, fwd = 0.4 * sh.OD;
+        v.S.set(ev.from.x + Math.cos(h) * fwd, HOVER + sh.cy, -(ev.from.y + Math.sin(h) * fwd));
+      }
       v.dir.copy(v.E).sub(v.S); v.len = Math.max(1, v.dir.length()); v.dir.multiplyScalar(1 / v.len);
       v.beam = wp.coreType === 'beam'; v.stopAt = null;
       v.speed = v.beam ? Infinity : M.visualSpeed(wp, v.len); v.t1 = v.t0 + v.len / v.speed;       // the projectile's own speed (a beam is there at once); the simulation's hit time (lt) is apart
@@ -400,14 +422,24 @@ void main() {
     }
     /** When the view gets the result of a hit: the simulation applies it on the first tick at or after its hit time. */
     const seenAt = ev => { const tick = STS.data.rules.sim.tick; return Math.ceil(ev.arrivesAt / tick - 1e-9) * tick; };
+    /** A later launch leaves from where the muzzle is now: the craft may have moved, and a hardpoint turns with it. */
+    function followMuzzle(v) {
+      const moved = _tmp.copy(v.shooter.group.position).sub(v.shooterAt);
+      if (v.mount) {
+        v.mount.point = mountPoint(v.shooter, v.mount.token, _tmp.add(v.origin), v.E, v.mount.point, _mt);
+        if (_mt.distanceToSquared(v.S) === 0) return false;
+        v.S.copy(_mt);
+      } else {
+        if (moved.lengthSq() === 0) return false;
+        v.S.add(moved);
+      }
+      v.dir.copy(v.E).sub(v.S); v.len = Math.max(1, v.dir.length()); v.dir.multiplyScalar(1 / v.len);
+      return true;
+    }
     /** The shot leaves the muzzle: it is shown, and its launch and travel effects start. */
     function launch(v) {
       v.launched = true;
-      const moved = _tmp.copy(v.shooter.group.position).sub(v.shooterAt);
-      if (moved.lengthSq() > 0) {                                             // a later launch leaves from where the muzzle is now
-        v.S.add(moved); v.pos.copy(v.S);
-        v.dir.copy(v.E).sub(v.S); v.len = Math.max(1, v.dir.length()); v.dir.multiplyScalar(1 / v.len); v.t1 = v.t0 + v.len / v.speed;
-      }
+      if (followMuzzle(v)) { v.pos.copy(v.S); v.t1 = v.t0 + v.len / v.speed; }
       const projectile = v.drawn, sh = v.shooter;
       v.core.visible = true;
       v.core.material.color.set(v.wp.core); v.travel.start(projectile ? projectile.phases.travel : [], sh.col);
@@ -425,8 +457,7 @@ void main() {
     /** The shot: what the simulation decided about it says where the ray ends, then the rocks on the way, then everything appears at once. */
     function launchBeam(v) {
       v.launched = true;
-      const moved = _tmp.copy(v.shooter.group.position).sub(v.shooterAt);
-      if (moved.lengthSq() > 0) { v.S.add(moved); v.dir.copy(v.E).sub(v.S); v.len = Math.max(1, v.dir.length()); v.dir.multiplyScalar(1 / v.len); }
+      followMuzzle(v);
       v.pos.copy(v.S);
       for (const h of v.held.splice(0)) run(h.ev, h.fxd, v);                  // shield (stopAt: it held) and hull (stopAt: stays inside; through: goes on)
       const free = !v.hit || v.through;                                       // a miss, or out of the far side
@@ -487,9 +518,13 @@ void main() {
       // the drawn bolt flies to the end of its fade; only what lies on that stretch counts
       const end = Math.max(1, v.flight.to - v.flown), reach = () => end, far = end, spreadDeg = w.missSpread;
       const counters = [dst.wreckCounter(v.S, far)];
+      // from a hardpoint with a clear line, the miss must not be turned back through the own hull
+      const sh = v.shooter, own = v.mount && { spec: sh.spec, q: sh.group.quaternion.clone().invert() };
+      const from = own && v.S.clone().sub(v.origin).applyQuaternion(own.q);
+      const ownHull = d => !!own && STS.view.hardpoints.blocked(own.spec, from, new V3(d.x, d.y, d.z).applyQuaternion(own.q).multiplyScalar(far).add(from));
       if (obstacles) counters.push(obstacles.counter(v.S, axis, far, spreadDeg));
       const best = M.pickMissRay({ axis, rays: w.missRays, spreadDeg, rand: Math.random,
-        blocked: d => M.touchesTarget(v.S, d, reach(d), target),
+        blocked: d => M.touchesTarget(v.S, d, reach(d), target) || ownHull(d),
         score: d => counters.reduce((n, count) => n + count(d, reach(d)), 0) });
       if (!best) return;
       v.len = Math.max(1, to.dot(best.dir)); v.dir.copy(best.dir); v.E.copy(v.S).addScaledVector(v.dir, v.len);
@@ -530,7 +565,8 @@ void main() {
       const sh = ships.get(ev.shooterId), projectile = drawnAs(projectileFor(ev)), lead = projectile ? projectile.preLead : 0;
       if (!sh || !(lead > 0) || !projectile.phases.pre.length) return null;
       const c = { key: chargeKey(ev), type: ev.weaponType, sh, targetId: ev.targetId, t0: ev.time + Math.max(0, (ev.chargeTime || 0) - lead), time: lead,
-        pos: new V3(), wp: lookOf(ev.weaponType, projectile), effects: projectile.phases.pre, stop: Infinity, fired: false, done: false, fx: null };
+        pos: new V3(), wp: lookOf(ev.weaponType, projectile), effects: projectile.phases.pre, stop: Infinity, fired: false, done: false, fx: null,
+        fireAt: ev.time + (ev.chargeTime || 0), token: null, point: null };
       charges.push(c);
       return c;
     }
@@ -539,10 +575,13 @@ void main() {
       const def = weaponOf(ev.weaponType);
       if (!c && !(def && def.chargeTime > 0)) c = startCharge(ev);
       if (c) c.fired = true;
+      return c;
     }
     /** A lost charge: what has started plays out, what has not never starts. */
     function cancelCharge(ev) {
-      const c = waitingCharge(chargeKey(ev)); if (!c) return;
+      const key = chargeKey(ev), held = reserved.get(key);
+      if (held) { sequencer.release(held); reserved.delete(key); }
+      const c = waitingCharge(key); if (!c) return;
       if (ev.time < c.t0 || !c.fx) charges.splice(charges.indexOf(c), 1);
       else { c.stop = ev.time - c.t0; c.fired = true; }
     }
@@ -553,6 +592,10 @@ void main() {
     const chargerGone = c => { const s = c.sh; return ships.get(s.d.id) !== s || s.fxGone || s.fxGhost || !!s.fxDis || (s.d.removed && !s.fxHold); };
     function beginCharge(c) {
       c.ctx = { dir: new V3(), pos: () => c.pos.clone(), speed: 0, wp: c.wp, owner: c.sh };
+      if (!c.fired && !c.token && mountsOf(c.sh)) {                           // the glow shows where the shot will leave, so its hardpoint is taken now
+        c.token = sequencer.next(c.sh.d.id, mountsOf(c.sh), c.fireAt, true);    // only a charging weapon gets here before its shot
+        reserved.set(c.key, c.token);
+      }
       aimCharge(c);
       const def = weaponOf(c.type), tg = ships.get(c.targetId);
       if (tg) c.ctx.speed = M.visualSpeed(c.wp, c.pos.distanceTo(shipCentre(tg, _C)));
@@ -570,7 +613,9 @@ void main() {
     /** The muzzle and the direction to the target; both follow the craft. */
     function aimCharge(c) {
       const sh = c.sh, h = sh.d.heading, fwd = 0.4 * sh.OD, tg = ships.get(c.targetId);
-      c.pos.set(sh.group.position.x + Math.cos(h) * fwd, HOVER + sh.cy, sh.group.position.z - Math.sin(h) * fwd);
+      if (c.token) {                                                          // a charging weapon: the top point; else the point the shot left from
+        c.pos.copy(sh.spec.mounts[c.token.index][c.token.charged ? 'top' : c.point]).applyQuaternion(sh.group.quaternion).add(sh.group.position);
+      } else c.pos.set(sh.group.position.x + Math.cos(h) * fwd, HOVER + sh.cy, sh.group.position.z - Math.sin(h) * fwd);
       if (tg) shipCentre(tg, c.ctx.dir).sub(c.pos).normalize(); else c.ctx.dir.set(Math.cos(h), 0, -Math.sin(h));
     }
     /** The direction to the target, turned aside by the tangents a (level) and b (up). */
@@ -887,7 +932,7 @@ void main() {
     }
     function run(ev, fxd, v) {
       switch (fxd.kind) {
-        case 'shot': chargeShot(ev); startShot(ev); break;
+        case 'shot': startShot(ev, chargeShot(ev)); break;
         case 'charge': startCharge(ev); break;
         case 'chargeEnd': cancelCharge(ev); break;
         case 'stored': followCarrier(ev); break;
@@ -926,7 +971,7 @@ void main() {
       for (const v of projs) if (v.active) freeSlot(v);
       while (charges.length) endCharge(0);
       for (const v of projs) v.held.length = 0;
-      byProj.clear();
+      byProj.clear(); sequencer.clear(); reserved.clear();
       for (const e of shields.values()) { for (const f of e.fl) releaseSprite(f.spr); e.fl.length = 0; e.rip.length = 0; e.lvl = 0; }
       waves.reset(); dmg.reset(); dst.reset(); phases.reset();
       shown = { shots: 0, shield: 0, hull: 0 };

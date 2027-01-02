@@ -123,15 +123,13 @@
 
   function components(world, c) {
     const equipment = c.equipment.map(id => STS.data.equipment[id]), place = STS.rules.placeSlots(c.hullDef, c.equipment, c.placement);
-    let weapon = 0, shield = 0, converter = 0, hangar = 0;                                       // numbered as in world.js makeCraft
+    const ids = sim.equipmentPartIds(c);
     const parts = equipment.flatMap((e, i) => {
       if (!e) return null;
-      const partId = e.type === 'weapon' ? c.weapons[weapon++].id : e.type === 'shield' ? c.id + '-s' + shield++ : e.kind === 'converter' ? c.converters[converter++].id
-        : e.kind === 'hangar' ? c.hangars[hangar++].id : null;
-      const switching = !!c.power && c.power.ids.includes(partId);
-      const state = lost(c, e.type) ? 'lost' : switching ? (c.power.mode === 'on' ? 'switchingOn' : 'switchingOff') : c.partsOff.includes(partId) ? 'off' : 'on';
+      const partId = ids[i], sw = partId === null ? null : sim.switchOf(c, partId);
+      const state = lost(c, e.type) ? 'lost' : sw ? (sw.waiting ? 'held' : sw.mode === 'on' ? 'switchingOn' : 'switchingOff') : c.partsOff.includes(partId) ? 'off' : 'on';
       const tile = { equipId: e.id, type: e.type, zone: place.zones[i], socket: place.socks[i], width: e.slots, partId, state,
-        switchSeconds: state === 'switchingOn' || state === 'switchingOff' ? secondsUntil(world, c.power.endTick) : null };
+        switchSeconds: sw && state !== 'lost' ? secondsUntil(world, sw.endTick) : null };
       if (tile.zone !== 'split') return tile;
       return ['exterior', 'interior'].map(zone => Object.assign({}, tile, { zone, width: e.split[zone], linked: true }));
     }).filter(Boolean);
@@ -150,7 +148,8 @@
     if (lost(c, 'weapon')) return ['lost', null];
     if (sim.isOffline(world, c)) return ['offline', (c.offlineUntil - world.tick) * world.dt];
     if (c.jump) return ['jumping', null];
-    if (c.power && c.power.ids.includes(id)) return ['switching', Math.max(0, c.power.endTick - world.tick) * world.dt];
+    const sw = sim.switchOf(c, id);
+    if (sw) return ['switching', Math.max(0, sw.endTick - world.tick) * world.dt];
     return c.partsOff.includes(id) ? ['off', null] : null;
   }
 

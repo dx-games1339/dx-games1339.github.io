@@ -10,7 +10,8 @@
    bf.setShips([{ id, hull, team, x, y, heading, speed?, maxSpeed?, label?, state?, engines?, shield? }])   adds, updates and removes ships by id; shield = { up, frac } (sphere shown, integrity share) or null for a craft without one
    bf.updateShip(id, { x, y, heading, speed, state?, label?, shield? })   state ('intact' | 'damaged' | 'disabled' | 'bloom' | 'destroyed' | 'jump') marks the condition, engines (false) switches the engine glow off; label is redrawn only when given
                                           aboard marks a craft in a hangar (with removed): its wreckage goes with it, and hits still being played leave their marks on the hull
-   bf.setOptions({ showGrid, showAreas, showZones, showLabels, dangerZones, tilt, bloom, live })   showGrid (floor, border, grid and axis labels) and the frame rate cap start as set in Settings
+   bf.setOptions({ showGrid, showAreas, showZones, showLabels, dangerZones, hardpoints, tacticalInfo, tilt, bloom, live })
+   dangerZones, hardpoints, tacticalInfo: 'off' | 'all' | 'selected'   showGrid (floor, border, grid and axis labels) and the frame rate cap start as set in Settings
                                            with showGrid off a border line appears only while a craft or the camera is near it (view.borderOff)
    bf.setView('tactical' | 'engage' | 'free' | 'top' | 'angled')   bf.view   bf.follow(id | null)   bf.setVariant('A'..'E')
    bf.setFxTime(seconds | null)            the clock of trails and the highlight sweep: simulated time in a battle (pauses with it); null = real time
@@ -133,7 +134,7 @@ void main() {
 
     // ---------------------------------------------------------------- view state
     let W = 1, H = 1, map = null, alive = true, raf = 0, viewChanged = true, autoFit = true, fxTime = null, lastFx = 0, lastNow = 0;
-    const options = { showGrid: STS.settings.get('mapGrid'), showAreas: false, showZones: true, showLabels: true, selectedLabelsOnly: false, dangerZones: false, tilt: false, bloom: false, live: true, tacticalInfo: false };
+    const options = { showGrid: STS.settings.get('mapGrid'), showAreas: false, showZones: true, showLabels: true, selectedLabelsOnly: false, dangerZones: 'off', hardpoints: 'off', tilt: false, bloom: false, live: true, tacticalInfo: 'off' };
     const keys = new Set();
     const ships = new Map();                                       // id -> ship of shipLook
     let selectedId = null;
@@ -355,7 +356,7 @@ void main() {
     function stepDangerZones() {
       for (const s of ships.values()) {
         const radii = s.d.dangerZone, blooming = !!s.rx && !s.rx.done && !s.rx.ex;
-        const at = options.dangerZones && radii ? STS.view.fxMath.dangerZoneCentre({ drawn: s.group.visible, dissolving: !!s.fxDis,
+        const at = STS.effectShown(options.dangerZones, s.d.id, selectedId) && radii ? STS.view.fxMath.dangerZoneCentre({ drawn: s.group.visible, dissolving: !!s.fxDis,
           destroyed: (s.fxCond || s.d.state) === 'destroyed', blooming }) : null;
         if (!at) { if (s.dzViz) for (const o of s.dzViz) o.visible = false; continue; }
         if (!s.dzViz) makeZones(s);
@@ -367,8 +368,28 @@ void main() {
       }
     }
 
+    // ---------------------------------------------------------------- hardpoint lines ("UI effects")
+    const HP = DATA.view.hardpoints;
+    const hpMat = own(new T.LineBasicMaterial({ color: 0xffffff }));
+    function makeHardpointLines(s) {
+      const points = [];
+      for (const l of STS.view.hardpoints.lines(s.spec.mounts, HP.lift, HP.line)) points.push(new V3(l.from.x, l.from.y, l.from.z), new V3(l.to.x, l.to.y, l.to.z));
+      s.hpViz = new T.LineSegments(new T.BufferGeometry().setFromPoints(points), hpMat);
+      s.hpViz.userData.hardpointsOf = s.d.id;
+      s.group.add(s.hpViz);                                        // part of the ship: moves and turns with it
+    }
+    function dropHardpointLines(s) { if (s.hpViz) { s.group.remove(s.hpViz); s.hpViz.geometry.dispose(); } s.hpViz = null; }
+    /** A hull without hardpoints has no lines; a craft that is destroyed or consumed loses them. */
+    function stepHardpointLines() {
+      for (const s of ships.values()) {
+        const show = STS.effectShown(options.hardpoints, s.d.id, selectedId) && !!(s.spec.mounts && s.spec.mounts.length) && !look.stripped(s);
+        if (show && !s.hpViz) makeHardpointLines(s);
+        if (s.hpViz) s.hpViz.visible = show;
+      }
+    }
+
     function addShip(d) { const s = look.make(Object.assign({ heading: 0, team: 0 }, d)); ships.set(s.d.id, s); markLabel(s); }
-    function removeShip(id) { const s = ships.get(id); fx.forget(s); dropZones(s); look.remove(s); ships.delete(id); if (selectedId === id) select(null); }
+    function removeShip(id) { const s = ships.get(id); fx.forget(s); dropZones(s); dropHardpointLines(s); look.remove(s); ships.delete(id); if (selectedId === id) select(null); }
     function setShips(list) {
       const keep = new Set(list.map(d => d.id));
       for (const id of [...ships.keys()]) if (!keep.has(id)) removeShip(id);
@@ -579,7 +600,7 @@ void main() {
       rig.update(dt, keys);
       let vdt = dt;
       if (fxTime !== null) { vdt = Math.max(0, fxTime - lastFx); lastFx = fxTime; }
-      look.step(vdt, ships.values(), dt, options.tacticalInfo);
+      look.step(vdt, ships.values(), dt, options.tacticalInfo, selectedId);
       ast.frame(fxTime, vdt); env.frame(vdt);
       if (timed && fxTime !== null) timed.advance(fxTime, vdt);                      // asteroids, then gas (it keeps drifting in real time outside a battle)
       if (fxTime !== null) fx.frame(fxTime, vdt);                  // effects run on the effect clock (simulated time), so a paused battle freezes them
@@ -589,6 +610,7 @@ void main() {
       for (const a of axisLabels) a.scale.set(0.1 * kf, 0.025 * kf, 1);
       showEdges();
       stepDangerZones();
+      stepHardpointLines();
       const sel = ships.get(selectedId);
       if (sel && (sel.group.visible && !look.stripped(sel) || wrecked(sel))) { selRing.visible = true; selRing.position.set(sel.group.position.x, HOVER - VIEW.ringDrop, sel.group.position.z); selRing.scale.copy(sel.beacon.scale).multiplyScalar(1.6); } else selRing.visible = false;
       const lensOn = !!(lensPass && composer && lensAllowed && fx.lensActive()), bloomOn = !!(composer && bloomPass && options.bloom);
@@ -605,7 +627,7 @@ void main() {
       alive = false; cancelAnimationFrame(raf); stopPress();
       if (ro) ro.disconnect(); else root.removeEventListener('resize', resize);
       fx.dispose(); if (timed) timed.dispose(); ast.dispose(); scene.remove(envGroup);
-      for (const s of [...ships.values()]) { dropZones(s); look.remove(s); }
+      for (const s of [...ships.values()]) { dropZones(s); dropHardpointLines(s); look.remove(s); }
       ships.clear(); look.dispose();
       for (const g of Object.values(layers)) freeGroup(g);
       for (const o of owned) if (o.dispose) o.dispose();

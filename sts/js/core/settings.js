@@ -9,17 +9,45 @@
   const STS = root.STS = root.STS || {};
   const KEY = 'sts-settings', FPS_CHOICES = Object.freeze([30, 45, 60, 0]);
   const TRAIL_FADE_CHOICES = Object.freeze([1, 2, 5, 10]);      // how many times faster the trail of a craft with idle engines fades
-  const DEFAULTS = Object.freeze({ debug: true, maxFps: null, mapGrid: false, smoothDistortion: true, asteroidRim: true, asteroidHalo: true, asteroidRimOpacity: 1, asteroidRimFadeDist: 200, asteroidRimFadeMin: 0.25, asteroidRimFadeMinDist: 50, asteroidHaloOpacity: 0.35, asteroidHaloSize: 1.1, idRays: false, halos: true, markers: false, fxTune: null, idleTrailFade: 5, targetArrows: true, targetArrowOpacity: 0.25, ringOpacity: 0.25, shipRings: true, statusText: true, tacticalInfo: false, dangerZones: false, underConstruction: false, randomHullSeed: false, maxSmokes: 2 });      // maxFps null: the player has not picked one yet
+  const DEFAULTS = Object.freeze({ debug: true, maxFps: null, mapGrid: false, smoothDistortion: true, asteroidRim: true, asteroidHalo: true, asteroidRimOpacity: 1, asteroidRimFadeDist: 200, asteroidRimFadeMin: 0.25, asteroidRimFadeMinDist: 50, asteroidHaloOpacity: 0.35, asteroidHaloSize: 1.1, idRays: 'off', halos: 'all', markers: 'selected', fxTune: null, idleTrailFade: 5, targetArrows: 'all', targetArrowOpacity: 0.25, ringOpacity: 0.25, shipRings: 'all', statusText: 'all', tacticalInfo: 'off', dangerZones: 'off', hardpoints: 'off', underConstruction: false, randomHullSeed: false, maxSmokes: 2 });      // maxFps null: the player has not picked one yet
   const bool = v => typeof v === 'boolean';
+  // An effect is set for any mix of these groups of craft; saved as 'off' (none) or their names in this order joined by '+', as 'selected+favourite'
+  const EFFECT_SCOPES = Object.freeze(['all', 'selected', 'favourite']);
+  /** The saved value for ticked groups: { all, selected, favourite } of booleans. */
+  const effectValue = on => EFFECT_SCOPES.filter(s => on[s]).join('+') || 'off';
+  /** Is group `scope` ticked in a value? */
+  const effectHas = (value, scope) => value.split('+').includes(scope);
+  const EFFECT_VALUES = Object.freeze(Array.from({ length: 1 << EFFECT_SCOPES.length },
+    (_, bits) => effectValue(Object.fromEntries(EFFECT_SCOPES.map((s, i) => [s, !!(bits & (1 << i))])))));
+  const mode = v => EFFECT_VALUES.includes(v);
+
+  /** The craft the player has starred: ids, for the battle on screen only (kept over Restart, not saved). */
+  function createFavourites() {
+    const ids = new Set();
+    return {
+      has: id => ids.has(id),
+      toggle(id) { if (!ids.delete(id)) ids.add(id); return ids.has(id); },
+      clear() { ids.clear(); }
+    };
+  }
+  // These were checkboxes, saved as booleans. An unticked "Markers" still showed the chosen craft's markers, so it becomes Selected
+  const WAS_BOOL = Object.freeze({ idRays: 'off', halos: 'off', markers: 'selected', targetArrows: 'off', shipRings: 'off', statusText: 'off', tacticalInfo: 'off', dangerZones: 'off' });
+  /** Is an effect set to `value` drawn for craft `id`, with craft `selectedId` selected? */
+  const effectShown = (value, id, selectedId, favourites = STS.favourites) => value !== 'off' && (effectHas(value, 'all')
+    || (effectHas(value, 'selected') && !!selectedId && id === selectedId) || (effectHas(value, 'favourite') && favourites.has(id)));
   const share = v => Number.isFinite(v) && v >= 0 && v <= 1, dist = v => Number.isFinite(v) && v >= 0 && v <= 10000;
-  const VALID = { asteroidRimOpacity: share, asteroidRimFadeMin: share, asteroidHaloOpacity: share, asteroidRimFadeDist: dist, asteroidRimFadeMinDist: dist, asteroidHaloSize: v => Number.isFinite(v) && v >= 0.5 && v <= 2, maxSmokes: v => Number.isInteger(v) && v >= 0 && v <= 20, randomHullSeed: bool, underConstruction: bool, shipRings: bool, statusText: bool, tacticalInfo: bool, dangerZones: bool, targetArrows: bool, targetArrowOpacity: v => Number.isFinite(v) && v >= 0 && v <= 1, ringOpacity: v => Number.isFinite(v) && v >= 0 && v <= 1, debug: bool, mapGrid: bool, smoothDistortion: bool, asteroidRim: bool, asteroidHalo: bool, idRays: bool, halos: bool, markers: bool, fxTune: v => !!v && typeof v === 'object' && Object.values(v).every(n => Number.isFinite(n) && n >= 0), maxFps: v => FPS_CHOICES.includes(v), idleTrailFade: v => TRAIL_FADE_CHOICES.includes(v) };
+  const VALID = { asteroidRimOpacity: share, asteroidRimFadeMin: share, asteroidHaloOpacity: share, asteroidRimFadeDist: dist, asteroidRimFadeMinDist: dist, asteroidHaloSize: v => Number.isFinite(v) && v >= 0.5 && v <= 2, maxSmokes: v => Number.isInteger(v) && v >= 0 && v <= 20, randomHullSeed: bool, underConstruction: bool, shipRings: mode, statusText: mode, tacticalInfo: mode, dangerZones: mode, targetArrows: mode, hardpoints: mode, targetArrowOpacity: v => Number.isFinite(v) && v >= 0 && v <= 1, ringOpacity: v => Number.isFinite(v) && v >= 0 && v <= 1, debug: bool, mapGrid: bool, smoothDistortion: bool, asteroidRim: bool, asteroidHalo: bool, idRays: mode, halos: mode, markers: mode, fxTune: v => !!v && typeof v === 'object' && Object.values(v).every(n => Number.isFinite(n) && n >= 0), maxFps: v => FPS_CHOICES.includes(v), idleTrailFade: v => TRAIL_FADE_CHOICES.includes(v) };
 
   /** storage: localStorage-like or null; isTouch: () => bool. */
   function createSettings(storage, isTouch) {
     const values = Object.assign({}, DEFAULTS);
     try {
       const saved = JSON.parse(storage.getItem(KEY));
-      for (const k of Object.keys(VALID)) if (saved && VALID[k](saved[k])) values[k] = saved[k];     // anything odd keeps its default
+      for (const k of Object.keys(VALID)) {
+        if (!saved) break;
+        const v = k in WAS_BOOL && typeof saved[k] === 'boolean' ? (saved[k] ? 'all' : WAS_BOOL[k]) : saved[k];
+        if (VALID[k](v)) values[k] = v;                              // anything odd keeps its default
+      }
     } catch (e) { /* nothing stored, unreadable or blocked */ }
     return {
       get(key) {
@@ -63,6 +91,12 @@
   STS.settings = createSettings(store, () => !!(root.matchMedia && root.matchMedia('(pointer: coarse)').matches));
   STS.createSettings = createSettings;
   STS.createFrameGate = createFrameGate;
+  STS.EFFECT_SCOPES = EFFECT_SCOPES;
+  STS.effectValue = effectValue;
+  STS.effectHas = effectHas;
+  STS.createFavourites = createFavourites;
+  STS.favourites = createFavourites();
+  STS.effectShown = effectShown;
   STS.clearSaved = clearSaved;
   /** Clear what this browser keeps for the game. -> false when it would not let us. */
   STS.clearStorage = () => {

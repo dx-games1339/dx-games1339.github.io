@@ -448,7 +448,13 @@ body:has(.screen.battle) { overflow: hidden; overscroll-behavior: none; }       
 @media (max-width: 760px) { .ctor-body { grid-template-columns: minmax(0, 1fr); } .ctor-stage { height: 55vh; } }
 .ctor-subtabs { grid-column: 1 / -1; }
 .ctor-sub { grid-column: 1 / -1; }
-.ctor-body.equip { grid-template-columns: minmax(0, 1fr) 15rem 18rem; }
+.ctor-body.equip { grid-template-columns: 11rem minmax(0, 1fr) 15rem 18rem; }
+@media (max-width: 1200px) { .ctor-body.equip { grid-template-columns: 9.5rem minmax(0, 1fr) 14rem 15rem; } }
+.equip-presets { align-content: start; gap: .4rem; }
+.equip-presets h2 { margin: 0; font-size: 1.1rem; }
+.equip-presets .btn[aria-pressed="true"] { border-color: var(--hot); color: var(--hot); }
+.build .part[data-power="on"] { border: 2px solid #3fd8e8; background: #3fd8e833; }
+.build .part[data-power="off"] { border: 2px solid #ff9a2e; background: #ff9a2e33; }
 .equip-plate { align-content: start; }
 .equip-plate h2 { margin: 0; font-size: 1.1rem; }
 .ctor .equip-plate .build.gear { --slot: 46px; flex: none; gap: .9rem; }
@@ -665,6 +671,12 @@ body:has(.screen.battle) { overflow: hidden; overscroll-behavior: none; }       
 .craft-summary[hidden] { display: none; }
 .craft-info { flex: none; width: 1.05rem; height: 1.05rem; padding: 0; border: 1px solid var(--line-hi); border-radius: 50%; background: none; color: var(--dim); font: italic 700 .7rem/1 Georgia, serif; cursor: help; }
 .craft-info:hover, .craft-info[aria-describedby] { color: var(--ink); border-color: var(--hot); }
+.craft-fav { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: .35rem; min-width: 1.4rem; height: 1.4rem; margin-block: -.15rem; padding: 0; border: 0; background: none; color: var(--dim); font: inherit; font-size: 1.1rem; line-height: 1; cursor: pointer; }
+.craft-fav:hover { color: var(--ink); }
+.craft-fav[aria-pressed="true"] { color: var(--hot); }
+.craft-fav[hidden] { display: none; }
+.craft-fav-wide { min-height: 44px; margin: 0; align-self: flex-start; padding: 0 .5rem; }
+@media (pointer: coarse) { .craft-summary .craft-fav { min-width: 44px; height: 44px; margin-block: -12px; } }
 /* the scrollbar keeps its place: coming and going it would change the width and wrap the weapon cards back and forth */
 .dock-body { flex: 1 1 auto; min-height: 0; overflow: auto; scrollbar-gutter: stable; padding: .4rem .6rem; display: flex; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; gap: .8rem 1.5rem; }
 .dock-body[hidden] { display: none; }
@@ -803,6 +815,16 @@ body:has(.screen.battle) { overflow: hidden; overscroll-behavior: none; }       
 .ui-fx { position: relative; }
 .ui-fx-panel { position: absolute; top: calc(100% + .4rem); right: 0; z-index: 30; display: grid; gap: .2rem; min-width: 14rem; padding: .7rem .9rem; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
 .ui-fx-panel[hidden] { display: none; }
+.ui-fx-panel { min-width: min(23rem, 100vw - 16px); max-height: 75dvh; overflow-y: auto; }
+.ui-fx-panel > * { min-width: 0; }
+.fx-row { display: grid; grid-template-columns: minmax(7rem, 1fr) repeat(3, 4.2rem); align-items: center; min-height: 2rem; font-size: .92rem; }
+.fx-head { min-height: 0; font-size: .72rem; color: var(--dim); text-align: center; }
+.fx-box { display: flex; justify-content: center; align-items: center; align-self: stretch; min-height: 2rem; cursor: pointer; }
+.fx-box input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--hot); cursor: pointer; }
+.fx-box input:focus-visible { outline: 2px solid var(--hot); outline-offset: 3px; }
+.fx-row.is-disabled { opacity: .5; }
+.fx-set { width: 24rem; max-width: 100%; }
+.ui-fx-panel > .btn { justify-content: center; align-items: center; text-align: center; }
 .ui-fx-row { display: grid; grid-template-columns: 1fr 5rem; gap: .2rem .5rem; margin: .4rem 0; font-size: .85rem; }
 .ui-fx-row span { grid-column: 1 / -1; }
 
@@ -858,7 +880,8 @@ body:has(.screen.battle) { overflow: hidden; overscroll-behavior: none; }       
 .combat.is-phone .bf-bar > .btn-link { margin: 0; min-height: 44px; }
 .combat.is-phone .sim-controls > .btn, .combat.is-phone .ui-fx .btn { min-height: 44px; }
 .combat.is-phone .ui-fx-panel { position: fixed; top: auto; bottom: 8px; right: 8px; max-height: 80dvh; overflow: auto; }
-.combat.is-phone .ui-fx-panel .sim-check { min-height: 44px; }
+.combat.is-phone .ui-fx-panel .fx-row:not(.fx-head), .combat.is-phone .ui-fx-panel .fx-box, .combat.is-phone .ui-fx-panel .btn { min-height: 44px; }
+.combat.is-phone .ui-fx-panel .fx-row { grid-template-columns: minmax(6rem, 1fr) repeat(3, 3.6rem); }
 
 .combat.is-phone .bf-bar { font-size: .85rem; gap: 4px; }
 .combat.is-phone .bf-bar .btn { font-size: .85rem; padding-inline: .5rem; }

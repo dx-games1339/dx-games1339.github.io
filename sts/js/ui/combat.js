@@ -94,41 +94,38 @@
       const views = [['top', 'Whole map'], ['angled', 'Whole map, angled'], ['tactical', 'Tactical'], ['engage', 'Engagement'], ['free', 'Free flight']];
       const viewSel = h('select', { 'aria-label': 'Camera view', onchange: e => { if (bf) bf.setView(e.target.value); announce(views.find(v => v[0] === e.target.value)[1] + ' view.'); } },
         views.map(v => h('option', { value: v[0] }, v[1])));
-      // the 2D overlays (ui/overlays.js), drawn after every 3D frame
-      const overlayBox = h('input', { type: 'checkbox', id: 'obs-overlays' });
-      overlayBox.checked = true;
-      const evaluationBox = h('input', { type: 'checkbox', id: 'obs-evaluation' });          // the chosen craft's last decision
-      evaluationBox.checked = true;
-      // "UI effects" panel: the boxes take effect on Apply; closing it with the header button drops unapplied changes
-      const box = id => h('input', { type: 'checkbox', id });
-      const fxBoxes = { halos: box('obs-halos'), idRays: box('obs-idrays'), markers: box('obs-markers'), targetArrows: box('obs-arrows'),
-        shipRings: box('obs-rings'), statusText: box('obs-status'), tacticalInfo: box('obs-tactical'),
-        dangerZones: box('obs-danger') };
-      const applied = { overlays: true, evaluation: true };
+      // "UI effects" panel: a row for each effect with a checkbox for each group of craft: All, Selected, Favourite. A tick takes effect at once.
+      // the 2D overlays (ui/overlays.js), drawn after every 3D frame; overlays and evaluation are for this visit only
+      const applied = { overlays: 'selected', evaluation: 'selected' };     // All would ring every craft with its evaluation radius
       let spaceHeld = false;                                   // Tactical info while Space is held; the saved setting is not touched
-      const tacticalOn = () => spaceHeld || STS.settings.get('tacticalInfo');
-      const fxRow = (input, label) => h('label', { class: 'sim-check' }, input, label);
-      // Tactical info has its own ray, which takes the place of the identification rays (their setting is kept)
+      const tacticalOn = () => spaceHeld ? 'all' : STS.settings.get('tacticalInfo');
+      const sceneOptions = () => ({ tacticalInfo: tacticalOn(), dangerZones: STS.settings.get('dangerZones'), hardpoints: STS.settings.get('hardpoints') });
+      // Tactical info has its own ray, which takes the place of the identification ray (their setting is kept)
       const idRaysNote = h('span', { class: 'hint', id: 'obs-idrays-note' }, 'Replaced by Tactical info.');
-      fxBoxes.idRays.setAttribute('aria-describedby', 'obs-idrays-note');
-      const syncIdRays = () => { fxBoxes.idRays.disabled = fxBoxes.tacticalInfo.checked; idRaysNote.hidden = !fxBoxes.tacticalInfo.checked; };
-      fxBoxes.tacticalInfo.addEventListener('change', syncIdRays);
+      const fxRows = {};
+      const syncIdRays = () => { const all = STS.effectHas(STS.settings.get('tacticalInfo'), 'all'); fxRows.idRays.disable(all); idRaysNote.hidden = !all; };
+      const fxRow = (key, id, label) => {
+        const visit = key in applied;
+        fxRows[key] = STS.ui.effectRow({ id, label, value: visit ? applied[key] : STS.settings.get(key), describedby: key === 'idRays' ? idRaysNote.id : null,
+          onchange: v => {
+            if (visit) applied[key] = v;
+            else { STS.settings.set(key, v); if (bf) bf.setOptions(sceneOptions()); }
+            if (key === 'tacticalInfo') syncIdRays();
+          } });
+        return fxRows[key].el;
+      };
       const fxPanel = h('div', { class: 'ui-fx-panel', id: 'ui-fx-panel', role: 'group', 'aria-label': 'UI effects', hidden: true },
-        fxRow(fxBoxes.halos, 'Ship outlines'), fxRow(fxBoxes.idRays, 'Identification rays'), idRaysNote, fxRow(fxBoxes.tacticalInfo, 'Tactical info'), fxRow(fxBoxes.markers, 'Markers'),
-        fxRow(fxBoxes.targetArrows, 'Targeting arrows'), fxRow(fxBoxes.shipRings, 'Ship circles'), fxRow(fxBoxes.statusText, 'Status text'),
-        fxRow(fxBoxes.dangerZones, 'Danger zones'),
-        fxRow(overlayBox, 'Overlays'), fxRow(evaluationBox, 'Evaluation'),
-        h('button', { type: 'button', class: 'btn', onclick: () => {
-          for (const key in fxBoxes) STS.settings.set(key, fxBoxes[key].checked);
-          if (bf) bf.setOptions({ tacticalInfo: tacticalOn(), dangerZones: STS.settings.get('dangerZones') });
-          applied.overlays = overlayBox.checked; applied.evaluation = evaluationBox.checked;
-          showFxPanel(false); fxBtn.focus();
-        } }, 'Apply'));
+        h('span', { class: 'hint' }, 'Tick which craft show each effect. Mark a favourite with the star in the craft console.'),
+        STS.ui.effectHead(),
+        fxRow('halos', 'obs-halos', 'Ship outlines'), fxRow('idRays', 'obs-idrays', 'Identification rays'), idRaysNote, fxRow('tacticalInfo', 'obs-tactical', 'Tactical info'),
+        fxRow('markers', 'obs-markers', 'Markers'), fxRow('targetArrows', 'obs-arrows', 'Targeting arrows'), fxRow('shipRings', 'obs-rings', 'Ship circles'),
+        fxRow('statusText', 'obs-status', 'Status text'), fxRow('dangerZones', 'obs-danger', 'Danger zones'), fxRow('hardpoints', 'obs-hardpoints', 'Hardpoints'),
+        fxRow('overlays', 'obs-overlays', 'Overlays'), fxRow('evaluation', 'obs-evaluation', 'Evaluation'),
+        h('button', { type: 'button', class: 'btn', onclick: () => { showFxPanel(false); fxBtn.focus(); } }, 'Close'));
       const fxBtn = h('button', { type: 'button', class: 'btn', 'aria-controls': 'ui-fx-panel', 'aria-expanded': 'false', onclick: () => showFxPanel(fxPanel.hidden) }, 'UI effects');
       function showFxPanel(open) {
         if (open) {
-          for (const key in fxBoxes) fxBoxes[key].checked = STS.settings.get(key);
-          overlayBox.checked = applied.overlays; evaluationBox.checked = applied.evaluation;
+          for (const key in fxRows) fxRows[key].set(key in applied ? applied[key] : STS.settings.get(key));
           syncIdRays();
         }
         fxPanel.hidden = !open; fxBtn.setAttribute('aria-expanded', String(open));
@@ -149,7 +146,7 @@
         model: menuModel,
         choose(by, on, slot, type, value) {
           const r = typeof on !== 'string' ? STS.sim.chooseSpace(world, by, on, type, value, debug, slot)
-            : on === by ? STS.sim.chooseSelf(world, by, slot, type, debug) : STS.sim.chooseTarget(world, by, on, slot, type, value, debug);
+            : on === by ? STS.sim.chooseSelf(world, by, slot, type, debug, value) : STS.sim.chooseTarget(world, by, on, slot, type, value, debug);
           if (r.ok) { lastInfo = 0; inspect(); announce(by + ': order given' + (typeof on === 'string' && on !== by ? ' against ' + on : '') + '.'); }
           return r;
         },
@@ -493,6 +490,9 @@
       // so the camera's zoom never changes with it.
       const dockTitle = h('h2', null, 'Craft console');
       const vitalsView = STS.ui.createCraftConsole();
+      STS.favourites.clear();                                       // ids belong to one battle
+      // the star of a small screen, where there is no console line: it heads the Vitals tab
+      const phoneStar = STS.ui.createFavouriteStar({ text: 'Favourite' });
       const summaryView = STS.ui.createCraftSummary({ chosen: () => markerId,
         choose: id => { chooseMarker(id); lastInfo = 0; markerBox.focus(); } });
       const buildView = STS.ui.createComponentGrid({ teamName: nameOf, edit: debug ? editList : null, open: openCarried });
@@ -600,6 +600,7 @@
         syncMind(c);
         rosterView.update(world, picked);
         summaryView.update(world, c);
+        phoneStar.update(c);
         vitalsView.update(world, c);
         weaponView.update(world, c, clock.alpha());
         buildView.update(world, c);
@@ -639,6 +640,7 @@
         el.classList.toggle('is-phone', small);
         el.classList.toggle('is-side', small && sideways.matches);
         if (small) views.forEach((view, i) => tabs[i].panel.append(view)); else dockBody.append(...views);
+        if (small) tabs[0].panel.prepend(phoneStar.el); else phoneStar.el.remove();
         if (small) followBtn.after(aboardView.el); else dock.insertBefore(aboardView.el, dockBody);
         dock.hidden = small;
         for (const t of tabs) if (PHONE_TABS.includes(t.id)) t.btn.hidden = !small;
@@ -668,7 +670,7 @@
       syncControls();
       explain = STS.ui.createExplain(stage, () => {
         const c = world.byId.get(picked), trace = past || (c && c.mind ? c.mind.traces[c.mind.traces.length - 1] || null : null);
-        return { world, craftId: picked, trace, historical: !!past, on: !!(applied.evaluation && trace && !c.aboard && (past || c.condition !== 'destroyed')) };
+        return { world, craftId: picked, trace, historical: !!past, on: !!(trace && STS.effectShown(applied.evaluation, picked, anchorOf(picked)) && !c.aboard && (past || c.condition !== 'destroyed')) };
       });
       stop = () => { unwatch(); STS.ui.tooltip.hide(); weaponView.dispose(); menu.close(); explain.dispose(); world = null; };
 
@@ -793,7 +795,10 @@
         },
         onFrame() { frame(); bf.setFxTime(world.time - world.dt * (1 - clock.alpha())); },
         onDrawn() { if (world) showCamera();
-          if (explain && world) { overlays.pointMarker(summaryView.pointed()); overlays.draw(world, picked && !world.byId.get(picked).aboard ? picked : '', applied.overlays, applied.evaluation, explain.marks(), past, STS.settings.get('markers'), STS.settings.get('targetArrows') ? STS.settings.get('targetArrowOpacity') : 0, STS.settings.get('statusText'), tacticalOn());
+          if (explain && world) { overlays.pointMarker(summaryView.pointed()); overlays.draw(world, picked && !world.byId.get(picked).aboard ? picked : '', { selected: anchorOf(picked),
+            overlays: applied.overlays, evaluation: applied.evaluation, markers: STS.settings.get('markers'), arrows: STS.settings.get('targetArrows'),
+            arrowOpacity: STS.settings.get('targetArrows') === 'off' ? 0 : STS.settings.get('targetArrowOpacity'), status: STS.settings.get('statusText'),
+            tactical: tacticalOn(), marks: explain.marks(), past });
           explain.update(); } },
         onContextLost: gfx.lost, onContextRestored() { gfx.restored(); announce('The graphics are back. The battle continues.'); },
         onQuality(q) { announce('Graphics quality lowered to ' + q.name.toLowerCase() + ' to keep the battle smooth.'); },
@@ -807,7 +812,7 @@
       rosterView.tint(bf.teamColor);
       explain.attach(bf, overlays);
       bf.canvas.setAttribute('aria-label', 'Battlefield with the running battle');
-      bf.setOptions({ showZones: STS.settings.get('mapGrid'), selectedLabelsOnly: true, tacticalInfo: tacticalOn(), dangerZones: STS.settings.get('dangerZones') });     // grid off: no field at all, craft on black
+      bf.setOptions(Object.assign({ showZones: STS.settings.get('mapGrid'), selectedLabelsOnly: true }, sceneOptions()));     // grid off: no field at all, craft on black
       bf.setMap(map);
       if (b.camera) bf.setCamera(b.camera);                       // the demo starts from its own view, not the whole-map fit
       viewSel.value = bf.view;
@@ -838,7 +843,7 @@
           // tooltip need their focus: the tooltip closes when its trigger loses it.
           click: e => {
             const el = e.target.closest && e.target.closest('button, summary, label, input, [tabindex]');
-            if (!e.detail || !el || el === bf.canvas || typing(el) || el.closest('.target-menu, .ex-ask, [role="dialog"]')) return;
+            if (!e.detail || !el || el === bf.canvas || typing(el) || e.target.closest('select') || el.closest('.target-menu, .ex-ask, [role="dialog"]')) return;   // a list being opened keeps the focus until a choice is made (change, below)
             setTimeout(() => { if (bf && !STS.ui.tooltip.pinnedOn(el) && !typing(document.activeElement) && !document.activeElement.closest('.target-menu, [role="dialog"]')) back(); });
           },
           change: e => { if (pointer && e.target.matches('select')) back(); }
@@ -872,6 +877,6 @@
       }
       return 'Combat';
     },
-    unmount() { if (stop) { stop(); stop = null; } if (bf) { bf.dispose(); bf = null; } }
+    unmount() { STS.favourites.clear(); if (stop) { stop(); stop = null; } if (bf) { bf.dispose(); bf = null; } }
   });
 })();

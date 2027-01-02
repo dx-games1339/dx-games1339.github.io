@@ -8,6 +8,11 @@
     if (!Array.isArray(p) || p.length !== gear.length || !STS.rules.equipmentFits(slots, gear, p)) throw new Error('The slot placement is not valid.');
     return { placement: p.slice() };
   };
+  /** The power presets of a ship, or nothing: { powerPresets } to spread into the result. */
+  const readPresets = (gear, p) => {
+    const out = STS.rules.readPresets(gear, p);
+    return out ? { powerPresets: out } : {};
+  };
   const STS = root.STS = root.STS || {};
   const FORMAT = 'sts-construct', VERSION = 2, MAX_BLOCKS = 200;
   const SHAPES = ['cube', 'thruster', 'triangle'], AXES = [['x', 'w'], ['y', 'h'], ['z', 'l']], TOUCH = 0.1, SNAP = 0.6;
@@ -65,6 +70,7 @@
         if (!Array.isArray(gear) || gear.length > MAX_ITEMS || !STS.rules.equipmentFits((ship.loadout || STS.data.hulls[ship.hull]).slots, gear)) bad('its equipment does not fit or is unknown.');
         ship.equipment = gear.slice();
         Object.assign(ship, readPlacement((ship.loadout || STS.data.hulls[ship.hull]).slots, ship.equipment, s.placement));
+        Object.assign(ship, readPresets(ship.equipment, s.powerPresets));
         if (s.weaponGroups !== undefined) {                       // one number per equipment item; 0 for what is not a weapon
           const g = s.weaponGroups;
           if (!Array.isArray(g) || g.length !== gear.length || !g.every(n => Number.isInteger(n) && n >= 0 && n <= 99)) bad('its weapon groups are not valid.');
@@ -87,7 +93,7 @@
       if (g !== undefined && (!Array.isArray(g) || g.length !== gear.length || !g.every(n => Number.isInteger(n) && n >= 0 && n <= 99))) throw new Error('The weapon groups are not valid.');
       const config = STS.fleet.readConfig(d.config), bad = Object.values(STS.fleet.validateConfig(config).errors);
       if (bad.length) throw new Error(typeof bad[0] === 'string' ? bad[0] : 'The role is missing or not playable.');
-      return { hull: d.hull, equipment: gear.slice(), ...readPlacement(STS.data.hulls[d.hull].slots, gear, d.placement), weaponGroups: STS.rules.weaponGroups(gear, g), config };
+      return { hull: d.hull, equipment: gear.slice(), ...readPlacement(STS.data.hulls[d.hull].slots, gear, d.placement), weaponGroups: STS.rules.weaponGroups(gear, g), ...readPresets(gear, d.powerPresets), config };
     },
     ship(d) {
       if (!Array.isArray(d.blocks) || !d.blocks.length || d.blocks.length > MAX_BLOCKS) throw new Error('A ship needs 1 to ' + MAX_BLOCKS + ' shapes.');

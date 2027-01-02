@@ -2,7 +2,7 @@
    which has authority over the older generator. A craft is a set of cuboid sections plus a thruster; the generator is deterministic
    from its seed, and the result is scaled so the craft's bounding diagonal equals its class diameter (STS.data.view.classes.od).
    Ship frame: +Z is the nose, +Y is up, X is the beam; the origin is the centre of the footprint at the ship's lowest point.
-   STS.shipModel.shipSpec(hullId) -> { boxes: [{ c, h }], thr: { c, h, trail }, cy, radius, length, width, height, diameter, ... } (map units). */
+   STS.shipModel.shipSpec(hullId) -> { boxes: [{ c, h }], thr: { c, h, trail }, mounts: [{ ref, left, right, top }] (generated hulls only), cy, radius, length, width, height, diameter, ... } (map units). */
 (function (root) {
   'use strict';
   const STS = root.STS = root.STS || {};
@@ -330,9 +330,45 @@ const CFG0 = {
   }
   
 
+  /* ---- mount hardpoints: the last step of the formula, on the finished (scaled) hull. Their random stream is their own, so hull shapes do not change.
+     Each is a reference point inside a cuboid and the three places where rays from it leave the hull, lifted off it: left (+X), right (-X) and top (+Y).
+     The rays run along the axes, so they cross the cuboid faces at 90 degrees. The farthest face counts: the point is outside every cuboid on its ray. ---- */
+  function exitPoint(boxes, ref, axis, sign, lift) {
+    const [a, b] = ['x', 'y', 'z'].filter(k => k !== axis);
+    let far = ref[axis] * sign;
+    for (const q of boxes) if (Math.abs(ref[a] - q.c[a]) <= q.h[a] && Math.abs(ref[b] - q.c[b]) <= q.h[b]) far = Math.max(far, q.c[axis] * sign + q.h[axis]);
+    return Object.assign({}, ref, { [axis]: (far + lift) * sign });
+  }
+  const MOUNT_TRIALS = 16, MOUNT_SPREAD = 0.8;
+  function mountHardpoints(boxes, count, seed) {
+    if (!(count > 0)) return [];
+    const lift = STS.data.view.hardpoints.lift, r = mulberry32(hashSeed('hardpoints:' + seed)), all = [];
+    for (const q of boxes) for (const fx of [-0.5, 0, 0.5]) for (const fy of [-0.5, 0, 0.5]) for (const fz of [-0.75, -0.25, 0.25, 0.75]) {
+      const ref = { x: q.c.x + fx * q.h.x, y: q.c.y + fy * q.h.y, z: q.c.z + fz * q.h.z };
+      all.push({ ref, left: exitPoint(boxes, ref, 'x', 1, lift), right: exitPoint(boxes, ref, 'x', -1, lift), top: exitPoint(boxes, ref, 'y', 1, lift) });
+    }
+    // spacing is measured between the firing points, not the reference points: two references far apart can still share a top point
+    const dist = (p, q) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z);
+    const apart = (m, n) => Math.min(dist(m.left, n.left), dist(m.right, n.right), dist(m.top, n.top));
+    let best = null, bestGap = -1;
+    for (let trial = 0; trial < MOUNT_TRIALS; trial++) {
+      const set = [all[Math.floor(r() * all.length)]], near = all.map(m => apart(m, set[0]));
+      let gap = Infinity;
+      while (set.length < count) {
+        const far = near.reduce((a, b) => Math.max(a, b), 0), pool = all.filter((_, i) => near[i] >= far * MOUNT_SPREAD);
+        const next = pool[Math.floor(r() * pool.length)];
+        gap = Math.min(gap, near[all.indexOf(next)]);
+        set.push(next);
+        all.forEach((m, i) => { near[i] = Math.min(near[i], apart(m, next)); });
+      }
+      if (gap > bestGap) { best = set; bestGap = gap; }
+    }
+    return best.sort((a, b) => b.ref.z - a.ref.z);            // the firing sequence runs from nose to tail
+  }
+
   // ---- scaling to a class diameter, as the reference's makeSpec (ship frame: +Z nose, +Y up, X = -z of the generator) ----
   const cache = {};
-  function makeSpec(formula, cls, N, seed, scale = 1) {
+  function makeSpec(formula, cls, N, seed, scale = 1, hardpoints = 0) {
     const OD = STS.data.view.classes.od, base = hashSeed(seed);
     for (let a = 0; a < 80; a++) {
       const used = (base + a * 7919) >>> 0, R = generateCraft(3, N, used, formula);
@@ -351,7 +387,7 @@ const CFG0 = {
         Rb = Math.max(Rb, Math.hypot(p.x, p.y - cy, p.z));
         for (const o of ['x', 'y', 'z']) { lo[o] = Math.min(lo[o], p[o]); hi[o] = Math.max(hi[o], p[o]); }
       }
-      return { boxes, thr, cy, radius: Rb, length: hi.z - lo.z, width: hi.x - lo.x, height: hi.y - lo.y, diameter: OD[cls] * scale, seedUsed: used, attempts: a + 1 };
+      return { boxes, thr, mounts: mountHardpoints(boxes, hardpoints, used), cy, radius: Rb, length: hi.z - lo.z, width: hi.x - lo.x, height: hi.y - lo.y, diameter: OD[cls] * scale, seedUsed: used, attempts: a + 1 };
     }
     return null;
   }
@@ -387,7 +423,7 @@ const CFG0 = {
   const seededSpec = (hullId, seed) => build(hullId, seed);
   function build(hullId, seed) {
     const q = STS.data.hulls[hullId], m = q.model, N = q.cuboids ?? m.N;
-    const spec = m.blocks ? fromBlocks(m.blocks, m.cls) : makeSpec(m.formula, m.cls, N, seed ?? m.seed, q.modelScale ?? 1);
+    const spec = m.blocks ? fromBlocks(m.blocks, m.cls) : makeSpec(m.formula, m.cls, N, seed ?? m.seed, q.modelScale ?? 1, m.hardpoints);
     if (!spec) throw new Error('Could not generate a model for ' + hullId);
     return Object.assign({ id: hullId, formula: m.formula, cls: m.cls, className: STS.data.view.classes.names[m.cls], N }, spec);
   }

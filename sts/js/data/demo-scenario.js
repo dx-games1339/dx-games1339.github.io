@@ -432,7 +432,7 @@
     },
     {
       "hull": "stegadon",
-      "team": 0,
+      "team": 1,
       "equipment": [
         "c1_cannon",
         "c3_shield",

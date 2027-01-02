@@ -226,7 +226,7 @@
         renderer.setViewport(i * w, 0, w, h); renderer.setScissor(i * w, 0, w, h);
         // the engine plays events in the order it is given them, so those of overlapping shots are handed over only when due
         while (v.queue.length && v.queue[0].time <= now) v.fx.event(v.queue.shift());
-        v.look.step(dt, v.ships.values(), dt, false);
+        v.look.step(dt, v.ships.values(), dt, 'off');
         v.fx.frame(now, dt);
         v.ast.frame(now, dt);
         v.fx.renderSmoke(renderer, size);

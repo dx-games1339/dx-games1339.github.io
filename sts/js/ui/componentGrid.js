@@ -17,7 +17,7 @@
   const ZONES = [['exterior', 'Exterior'], ['interior', 'Interior']];
   // short codes of the other parts, by the id without its tier; anything new falls back to the start of its name. Weapons: STS.rules.weaponCode
   const CODES = { shield: 'SHD', reactor: 'RCT', battery: 'BAT', energy_converter: 'CNV', hangar: 'HGR', mount_socket: 'MNT', rapidfire_socket: 'RPD', sniper_socket: 'SNP' };
-  const WORD = { on: '', off: 'off', switchingOn: 'on', switchingOff: 'off', lost: 'lost' };
+  const WORD = { on: '', off: 'off', switchingOn: 'on', switchingOff: 'off', held: '', lost: 'lost' };
 
   const num = x => String(Math.round(x * 100) / 100);
   const STRIPES = 10;                                       // weapon group colours in main.css, repeated after that
@@ -35,6 +35,7 @@
     energyMax: ['Capacity added', num], generation: ['Generation', with_('/s')], transferRate: ['Transfer', with_('/s')],
     speedBase: ['Shot speed', x => (x === 0 ? 'Instant' : num(x) + ' u/s')],
     preferredVisibility: ['Preferred visibility', num], visibilityGain: ['Visibility per shot', x => '+' + num(x)],
+    powerOnTime: ['Power on time', with_(' s')], powerOffTime: ['Power off time', with_(' s')],
     space: ['Space', num], deploySpeed: ['Speed', with_(' per cycle')], cycle: ['Cycle', with_(' s')], energyRate: ['Energy while working', with_('/s')],
     slots: ['Slots', num], cost: ['Cost', num]
   };
@@ -114,6 +115,7 @@
   function stateText(c, part, offline) {
     if (part.state === 'lost') return 'Lost: the craft is ' + (c.condition === 'destroyed' ? 'destroyed' : c.condition === 'bloom' ? (c.harm ? c.harm + ', ' : '') + 'in reactor bloom' : c.condition);
     if (part.state === 'off') return 'Switched off';
+    if (part.state === 'held') return 'Unusable while the power preset is applied, ' + part.switchSeconds + ' s left';
     if (part.state === 'switchingOn') return 'Switching on, ' + part.switchSeconds + ' s left';
     if (part.state === 'switchingOff') return 'Switching off, ' + part.switchSeconds + ' s left';
     return offline ? 'On, but the craft is offline' : 'On';
@@ -172,7 +174,7 @@
         outline(t.button, def, part.socket);
         stripe(t.button, (def.type === 'weapon' || def.kind === 'hangar') && t.group ? Number(t.group.slice(1)) : 0);
         t.word.textContent = WORD[part.state] + (part.switchSeconds !== null ? ' ' + part.switchSeconds + 's' : '');
-        t.button.dataset.state = part.state.startsWith('switching') ? 'switching' : part.state;
+        t.button.dataset.state = part.state.startsWith('switching') || part.state === 'held' ? 'switching' : part.state;
         t.button.setAttribute('aria-label', [def.name, t.group, t.zoneName.toLowerCase(), t.text].filter(Boolean).join(', '));
         STS.ui.tooltip.refresh(t.button);
       }
@@ -209,7 +211,7 @@
       if (STS.data.equipment[id].zone === 'split') button.style.setProperty('--w', 4);       // its wider tile: the plate is not a slot row
       STS.ui.tooltip.attach(button, () => {
         const def = STS.data.equipment[id];
-        return tipContent(def.name, item.fits ? 'Press to add' : 'Does not fit the free slots',
+        return tipContent(def.name, item.fits ? 'Press to add' : ship && STS.rules.slotOptions(ship, gear, chosen, id).length ? 'Deselect the preset to add parts' : 'Does not fit the free slots',
           def.zone === 'split' ? slotText(def) : def.zone === 'any' ? 'Takes ' + def.slots + ' exterior or interior' : 'Takes ' + def.slots + ' interior only', def);
       }, { beside: true, action: true });
       return item;
@@ -250,7 +252,9 @@
       if (!used.length) groupList.replaceChildren(h('p', { class: 'ctor-label' }, 'Add a weapon to set up groups.'));
     }
 
-    function update(hull, equipment, groups, placement) {
+    /** power: a power preset being set up (true, false or null per item), or nothing while the loadout is edited. In preset mode a
+        press switches a part (on.toggle) and nothing can be added, removed or regrouped. */
+    function update(hull, equipment, groups, placement, power) {
       slots = hull.slots; gear = equipment; ship = hull; chosen = placement;
       const place = STS.rules.placeSlots(hull, gear, chosen), numbers = STS.rules.weaponGroups(gear, groups);
       detach.forEach(f => f()); detach = [];
@@ -264,13 +268,21 @@
           const at = place.socks[index] || (place.zones[index] === 'interior' ? 'interior' : 'exterior');
           if (split ? r.zone !== 'interior' && r.zone !== (place.socks[index] || 'exterior') : at !== r.zone) return;
           const def = STS.data.equipment[id], code = face();
-          const button = h('button', { type: 'button', class: 'part part-remove', 'data-equip': id, 'data-part': split ? 'split-' + index : null,
-            'aria-label': 'Remove ' + def.name + ', ' + (split ? splitText(def) : r.name), onclick: e => press(e, button, () => on.remove(index)) }, code.el);
+          const state = power && power[index] !== null ? (power[index] ? 'on' : 'off') : null;
+          const button = h('button', { type: 'button', class: 'part' + (power ? '' : ' part-remove'), 'data-equip': id, 'data-part': split ? 'split-' + index : null,
+            'aria-label': 'Remove ' + def.name + ', ' + (split ? splitText(def) : r.name),
+            onclick: e => { if (!power) press(e, button, () => on.remove(index)); else if (state) press(e, button, () => on.toggle(index)); } }, code.el,
+            state ? h('span', { class: 'part-state' }, state) : null);
+          if (state) button.dataset.power = state;
           code.show(def);
           outline(button, def, place.socks[index]);
           button.style.setProperty('--w', split ? def.split[kind] : def.slots);
           if (on.setGroup && numbers[index]) { stripe(button, numbers[index]); button.setAttribute('aria-label', 'Remove ' + def.name + ', group ' + numbers[index] + ', ' + r.name); }
-          detach.push(STS.ui.tooltip.attach(button, () => tipContent(def.name, 'Press to remove', slotText(def, r.name), def, null, place.socks[index]), { beside: true, action: true }));
+          if (power) {
+            button.setAttribute('aria-label', def.name + ', ' + r.name + ', ' + (state ? 'powered ' + state : 'always on'));
+            if (state) button.setAttribute('aria-pressed', String(state === 'on')); else button.setAttribute('aria-disabled', 'true');
+          }
+          detach.push(STS.ui.tooltip.attach(button, () => tipContent(def.name, !power ? 'Press to remove' : state ? 'Powered ' + state + ': press to switch' : 'Always on', slotText(def, r.name), def, null, place.socks[index]), { beside: true, action: true }));
           list.push(button);
         });
         fillRow(r, list, count.used, count.size);
@@ -278,14 +290,16 @@
       let blocked = false;
       for (const item of items) {
         const def = STS.data.equipment[item.id];
-        item.fits = STS.rules.slotOptions(ship, gear, chosen, item.id).length > 0;
-        blocked = blocked || !item.fits;
+        const room = STS.rules.slotOptions(ship, gear, chosen, item.id).length > 0;
+        item.fits = room && !power;
+        blocked = blocked || !room;
         item.button.setAttribute('aria-disabled', String(!item.fits));
         item.button.setAttribute('aria-label', 'Add ' + def.name + ', ' + (def.zone === 'split' ? splitText(def) + ' slots' : def.slots + ' slot' + (def.slots > 1 ? 's' : '')) + (item.fits ? '' : ', does not fit'));
         STS.ui.tooltip.refresh(item.button);
       }
       if (on.setGroup) showGroups(numbers);
-      note.textContent = 'Press an installed part to remove it.' + (blocked ? ' Faded parts do not fit the free slots.' : '');
+      for (const select of groupList.querySelectorAll('select')) select.disabled = !!power;
+      note.textContent = power ? 'Press a part to switch it. Deselect the preset to edit the loadout.' : 'Press an installed part to remove it.' + (blocked ? ' Faded parts do not fit the free slots.' : '');
     }
     return { el, update };
   };

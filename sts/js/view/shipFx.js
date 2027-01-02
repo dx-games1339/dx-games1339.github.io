@@ -57,18 +57,19 @@ function ribVert(r, i, p, prev, next, w, c, a) {
   }
 }
 function ribFinish(r, n) { for (const q in r.attrs) r.attrs[q].needsUpdate = true; r.geo.setDrawRange(0, Math.max(0, (n - 1) * 6)); }
-const IDR = { on: false, opMin: 0.05, d0: 200, opNear: 0.15, opMid: 0.25, opFar: 0.6, d1: 500, d2: 1000, d3: 2000, width: 3, minPx: 5, up: 330, down: 25, fade: 1.5 }, IDR_DEF = Object.assign({}, IDR), IDR_CAP = 512;
+const IDR = { on: 'off', opMin: 0.05, d0: 200, opNear: 0.15, opMid: 0.25, opFar: 0.6, d1: 500, d2: 1000, d3: 2000, width: 3, minPx: 5, up: 330, down: 25, fade: 1.5 }, IDR_DEF = Object.assign({}, IDR), IDR_CAP = 512;
 const idRay = (() => {
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0]), 3)); g.setIndex([0, 1, 2, 2, 1, 3]);
-  const aP = new THREE.InstancedBufferAttribute(new Float32Array(IDR_CAP * 3), 3).setUsage(THREE.DynamicDrawUsage), aC = new THREE.InstancedBufferAttribute(new Float32Array(IDR_CAP * 3), 3).setUsage(THREE.DynamicDrawUsage), aE = new THREE.InstancedBufferAttribute(new Float32Array(IDR_CAP * 2), 2).setUsage(THREE.DynamicDrawUsage), aO = new THREE.InstancedBufferAttribute(new Float32Array(IDR_CAP), 1).setUsage(THREE.DynamicDrawUsage);
+  const aP = new THREE.InstancedBufferAttribute(new Float32Array(IDR_CAP * 3), 3).setUsage(THREE.DynamicDrawUsage), aC = new THREE.InstancedBufferAttribute(new Float32Array(IDR_CAP * 3), 3).setUsage(THREE.DynamicDrawUsage), aE = new THREE.InstancedBufferAttribute(new Float32Array(IDR_CAP * 2), 2).setUsage(THREE.DynamicDrawUsage), aO = new THREE.InstancedBufferAttribute(new Float32Array(IDR_CAP * 2), 2).setUsage(THREE.DynamicDrawUsage);
   g.setAttribute('iPos', aP); g.setAttribute('iCol', aC); g.setAttribute('iExt', aE); g.setAttribute('iOp', aO); g.instanceCount = 0;
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uUp: { value: IDR.up }, uDown: { value: IDR.down }, uW: { value: IDR.width }, uPx: { value: 0 }, uFade: { value: IDR.fade }, uFloor: { value: 0 } },
+    uniforms: { uUp: { value: IDR.up }, uTacUp: { value: IDR.up }, uDown: { value: IDR.down }, uW: { value: IDR.width }, uPx: { value: 0 }, uFade: { value: IDR.fade }, uFloor: { value: 0 } },
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, extensions: { fragDepth: true },
-    vertexShader: LOGD_V1 + `attribute vec3 iPos; attribute vec3 iCol; attribute vec2 iExt; attribute float iOp; uniform float uUp, uDown, uW, uPx; varying vec3 vCol; varying float vY, vX, vOp; varying vec2 vExt;
+    vertexShader: LOGD_V1 + `attribute vec3 iPos; attribute vec3 iCol; attribute vec2 iExt; attribute vec2 iOp; uniform float uUp, uTacUp, uDown, uW, uPx, uFloor; varying float vUp, vFloor; varying vec3 vCol; varying float vY, vX, vOp; varying vec2 vExt;
 void main() {
-  float y = mix(-uDown, uUp, position.y);                                   // position.y 0..1 -> from the lower end to the upper end
+  vUp = mix(uUp, uTacUp, iOp.y); vFloor = uFloor * iOp.y;                  // iOp.y: 1 = the Tactical info ray
+  float y = mix(-uDown, vUp, position.y);                                   // position.y 0..1 -> from the lower end to the upper end
   vec3 r = vec3(viewMatrix[0][0], 0.0, viewMatrix[2][0]); r /= max(length(r), 1e-4);   // the camera's right axis, flattened onto the ground: the quad turns about the vertical axis
   float w = max(uW, uPx * distance(cameraPosition, iPos));                     // world width, but never thinner than the pixel minimum
   // game changes, for whole-map views: beyond 3000 u the ray keeps the screen length it has there, and looking
@@ -77,14 +78,14 @@ void main() {
   float lean = smoothstep(0.87, 0.99, length(up));
   vec3 axis = normalize(mix(vec3(0.0, 1.0, 0.0), up / max(length(up), 1e-4), lean));
   vec3 wp = iPos + axis * y * max(1.0, distance(cameraPosition, iPos) / 3000.0) + r * position.x * 0.5 * w;
-  vCol = iCol; vY = y; vX = position.x; vExt = iExt; vOp = iOp;
+  vCol = iCol; vY = y; vX = position.x; vExt = iExt; vOp = iOp.x;
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 ` + LOGD_V2 + '}',
-    fragmentShader: LOGD_F1 + `uniform float uUp, uDown, uFade, uFloor; varying vec3 vCol; varying float vY, vX, vOp; varying vec2 vExt;
+    fragmentShader: LOGD_F1 + `uniform float uDown, uFade; varying float vUp, vFloor; varying vec3 vCol; varying float vY, vX, vOp; varying vec2 vExt;
 void main() {
-` + LOGD_F2 + `  float ext = vY >= 0.0 ? vExt.y : vExt.x, len = vY >= 0.0 ? uUp : uDown;        // hull extent on this side of the centre, ray length on this side
+` + LOGD_F2 + `  float ext = vY >= 0.0 ? vExt.y : vExt.x, len = vY >= 0.0 ? vUp : uDown;        // hull extent on this side of the centre, ray length on this side
   float t = clamp((abs(vY) - ext) / max(len - ext, 1.0), 0.0, 1.0);             // 0 along the hull, 1 at the end of the ray
-  float a = mix(vY >= 0.0 ? uFloor : 0.0, 1.0, pow(1.0 - t, uFade)) * (1.0 - vX * vX) * vOp;   // fades out along the ray and towards its soft side edges
+  float a = mix(vY >= 0.0 ? vFloor : 0.0, 1.0, pow(1.0 - t, uFade)) * (1.0 - vX * vX) * vOp;   // fades out along the ray and towards its soft side edges
   if (a < 0.002) discard;
   gl_FragColor = vec4(vCol, a);
 }` });
@@ -98,21 +99,23 @@ function idOpacity(d) {                     // camera distance -> opacity: linea
   for (let i = 1; i < P.length; i++) if (d <= P[i][0]) return clamp(P[i - 1][1] + (P[i][1] - P[i - 1][1]) * (d - P[i - 1][0]) / Math.max(1e-3, P[i][0] - P[i - 1][0]), 0, 1);
   return clamp(P[P.length - 1][1], 0, 1);
 }
-function updateIdRays(tactical) {      // tactical: the Tactical info ray takes the place of the identification ray
+function updateIdRays(tactical, selectedId) {      // a craft with Tactical info gets that ray in place of the identification ray
   const R = idRay, T = STS.view.fxMath.TACTICAL_RAY; let n = 0;
-  if (IDR.on || tactical) for (const s of ships) {
+  for (const s of ships) {
     if (s.destroyed || s.removed || !s.group.visible || n >= IDR_CAP) continue;
+    const tac = STS.effectShown(tactical, s.d.id, selectedId);
+    if (!tac && !STS.effectShown(IDR.on, s.d.id, selectedId)) continue;
     if (s.idColS !== s.col) { s.idColS = s.col; s.idCol = new THREE.Color(s.col); }
-    R.aP.setXYZ(n, s.group.position.x, s.group.position.y + s.cy, s.group.position.z); R.aC.setXYZ(n, s.idCol.r, s.idCol.g, s.idCol.b); R.aE.setXY(n, s.idDn, s.idUp); R.aO.setX(n, Math.max(tactical ? T.minOpacity : 0, idOpacity(camera.position.distanceTo(_idc.set(s.group.position.x, s.group.position.y + s.cy, s.group.position.z))))); n++;
+    R.aP.setXYZ(n, s.group.position.x, s.group.position.y + s.cy, s.group.position.z); R.aC.setXYZ(n, s.idCol.r, s.idCol.g, s.idCol.b); R.aE.setXY(n, s.idDn, s.idUp); R.aO.setXY(n, Math.max(tac ? T.minOpacity : 0, idOpacity(camera.position.distanceTo(_idc.set(s.group.position.x, s.group.position.y + s.cy, s.group.position.z)))), tac ? 1 : 0); n++;
   }
   R.mesh.visible = n > 0; R.g.instanceCount = n; if (!n) return;
   R.aP.needsUpdate = R.aC.needsUpdate = R.aE.needsUpdate = R.aO.needsUpdate = true;
-  const u = R.mat.uniforms; u.uUp.value = tactical ? T.up : IDR.up; u.uFloor.value = tactical ? T.tipAlpha : 0; u.uDown.value = IDR.down; u.uW.value = Math.max(0, IDR.width); u.uPx.value = Math.max(0, IDR.minPx) * PX_ANGLE; u.uFade.value = Math.max(1, IDR.fade);
+  const u = R.mat.uniforms; u.uUp.value = IDR.up; u.uTacUp.value = T.up; u.uFloor.value = T.tipAlpha; u.uDown.value = IDR.down; u.uW.value = Math.max(0, IDR.width); u.uPx.value = Math.max(0, IDR.minPx) * PX_ANGLE; u.uFade.value = Math.max(1, IDR.fade);
 }
 
 // ═════════════ SHIP HALOS: two round glows per craft (same soft sprite as the projectile halos): white inner, craft-coloured outer ═════════════
 // Sizes are diameters (u) per size class. Scale follows the camera distance to the craft: minScale at dMin and closer, 1 at dFull and beyond, linear between.
-const HALO = { on: true, opacity: 0.52, inner: [20, 20, 20, 25, 25], outer: [100, 100, 100, 125, 125], innerOp: 0.7, outerOp: 0.45, dMin: 200, dFull: 750, minScale: 0.2 };
+const HALO = { on: 'all', opacity: 0.52, inner: [20, 20, 20, 25, 25], outer: [100, 100, 100, 125, 125], innerOp: 0.7, outerOp: 0.45, dMin: 200, dFull: 750, minScale: 0.2 };
 const HALO_DEF = { opacity: HALO.opacity, inner: HALO.inner.slice(), outer: HALO.outer.slice() };
 const haloScale = d => HALO.minScale + (1 - HALO.minScale) * clamp((d - HALO.dMin) / (HALO.dFull - HALO.dMin), 0, 1);
 function makeShipHalos(s) {
@@ -123,9 +126,9 @@ function makeShipHalos(s) {
   s.haloOut = mk(s.col, HALO.outerOp, 4); s.haloIn = mk('#ffffff', HALO.innerOp, 4.1);
 }
 const _haloPos = new V3();
-function updateShipHalos() {
+function updateShipHalos(selectedId) {
   for (const s of ships) {
-    const show = HALO.on && !s.destroyed && !s.removed;
+    const show = STS.effectShown(HALO.on, s.d.id, selectedId) && !s.destroyed && !s.removed;
     s.haloIn.visible = show && HALO.inner[s.cls] > 0; s.haloOut.visible = show && HALO.outer[s.cls] > 0;
     if (!show) continue;
     const k = haloScale(camera.position.distanceTo(shipCenter(s, _haloPos)));
@@ -510,10 +513,10 @@ function disposeHole(s, h) { s.group.remove(h.g); for (const m of h.meshes) { m.
       for (const o of [F.core, F.halo, F.far, F.flash, F.pulse, s.trailFx.mark, s.haloIn, s.haloOut]) o.material.dispose();
     }
     /** dt = visual (simulated) seconds, realDt = wall-clock seconds; the effects' own timers run in real time. */
-    function step(dt, realDt, tactical) {
+    function step(dt, realDt, tactical, selectedId) {
       innerHeight = Math.max(1, ctx.viewHeight()); simSpeed = dt > 0 && realDt > 0 ? dt / realDt : 1;
       PX_ANGLE = 2 * Math.tan(45 * Math.PI / 360) / 1080;
-      IDR.on = !!STS.settings.get('idRays'); HALO.on = !!STS.settings.get('halos');
+      IDR.on = STS.settings.get('idRays'); HALO.on = STS.settings.get('halos');
       const tune = STS.settings.get('fxTune') || {}, val = c => typeof tune[c[0]] === 'number' ? tune[c[0]] : c[2];
       for (const c of rays) IDR[c[0]] = val(c);
       HALO.opacity = val(halos[0]);
@@ -524,7 +527,7 @@ function disposeHole(s, h) { s.group.remove(h.g); for (const m of h.meshes) { m.
         s.engLevel = s.engineOn && !s.destroyed && !s.removed ? 1 : 0;
         s.vx = Math.sin(yaw) * v; s.vz = Math.cos(yaw) * v; s.speed = d.maxSpeed || v || 1;
       }
-      stepTrails(dt); updateShipHalos(); updateIdRays(tactical);
+      stepTrails(dt); updateShipHalos(selectedId); updateIdRays(tactical, selectedId);
     }
     function dispose() { for (const o of [soft, pulseTex, unitBox, idRay.g, idRay.mat]) o.dispose(); }
     return { add, remove, step, dispose };

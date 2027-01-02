@@ -17,24 +17,27 @@
   function equipView(body, state) {
     const D = STS.data;
     const eq = state.equip || (state.equip = { name: '', hull: Object.keys(D.hulls)[0], equipment: [], groups: [], config: STS.fleet.defaultConfig() });
+    const count = D.rules.energy.presetCount;
+    if (!eq.presets) eq.presets = Array(count).fill(null);
+    if (eq.preset === undefined) eq.preset = null;                 // the selected preset; null: the loadout is being edited
     const msg = h('p', { class: 'ctor-msg', role: 'status' });
     const set = patch => { Object.assign(eq, patch); refresh(); };
     const setConfig = patch => set({ config: Object.assign({}, eq.config, patch) });
     /** Parts that do not fit the new hull are taken off, and said so. */
     const pickHull = id => {
-      const kept = [], groups = [], placement = [], now = STS.rules.settledPlaces(D.hulls[eq.hull], eq.equipment, eq.placement);
+      const kept = [], keep = [], groups = [], placement = [], now = STS.rules.settledPlaces(D.hulls[eq.hull], eq.equipment, eq.placement);
       eq.equipment.forEach((part, i) => {
-        if (STS.rules.equipmentFits(D.hulls[id].slots, kept.concat(part), placement.concat(now[i]))) { kept.push(part); placement.push(now[i]); groups.push(eq.groups[i] || 0); }
+        if (STS.rules.equipmentFits(D.hulls[id].slots, kept.concat(part), placement.concat(now[i]))) { kept.push(part); keep.push(i); placement.push(now[i]); groups.push(eq.groups[i] || 0); }
       });
       const gone = eq.equipment.length - kept.length;
       msg.textContent = gone ? gone + ' part(s) did not fit and were removed.' : '';
-      set({ hull: id, equipment: kept, placement, groups: STS.rules.weaponGroups(kept, groups) });
+      set({ hull: id, equipment: kept, presets: STS.rules.presetsAfterKeep(eq.presets, keep), placement, groups: STS.rules.weaponGroups(kept, groups) });
     };
     const hull = h('select', { class: 'equip-hull', onchange: () => pickHull(hull.value) }, Object.entries(D.hulls).map(([id, q]) => h('option', { value: id }, q.name)));
     const name = h('input', { type: 'text', class: 'equip-name', maxlength: '60', onchange: () => set({ name: name.value.trim() }) });
     const exportJson = () => {
       let doc;
-      try { doc = STS.blueprint.make('preset', name.value.trim() || D.hulls[eq.hull].name, { hull: eq.hull, equipment: eq.equipment, placement: eq.placement, weaponGroups: eq.groups, config: eq.config }); }
+      try { doc = STS.blueprint.make('preset', name.value.trim() || D.hulls[eq.hull].name, { hull: eq.hull, equipment: eq.equipment, placement: eq.placement, weaponGroups: eq.groups, powerPresets: eq.presets, config: eq.config }); }
       catch (e) { msg.textContent = e.message; return; }
       const url = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2) + '\n'], { type: 'application/json' }));
       const a = h('a', { href: url, download: (doc.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'ship') + '.json' });
@@ -58,12 +61,19 @@
     });
     const warnings = h('div');
     const gear = STS.ui.createGearEditor({
-      add: (id, placement) => { const equipment = eq.equipment.concat(id); set({ equipment, placement, groups: STS.rules.weaponGroups(equipment, eq.groups.concat(0)) }); },
-      remove: i => { const keep = STS.rules.keptAfterRemoval(eq.hull, eq.equipment, i, eq.placement), now = STS.rules.settledPlaces(eq.hull, eq.equipment, eq.placement); set({ placement: keep.map(k => now[k]), equipment: keep.map(k => eq.equipment[k]), groups: keep.map(k => eq.groups[k]) }); },
+      add: (id, placement) => { const equipment = eq.equipment.concat(id); set({ equipment, placement, presets: STS.rules.presetsAfterAdd(eq.presets, equipment), groups: STS.rules.weaponGroups(equipment, eq.groups.concat(0)) }); },
+      remove: i => { const keep = STS.rules.keptAfterRemoval(eq.hull, eq.equipment, i, eq.placement), now = STS.rules.settledPlaces(eq.hull, eq.equipment, eq.placement); set({ presets: STS.rules.presetsAfterKeep(eq.presets, keep), placement: keep.map(k => now[k]), equipment: keep.map(k => eq.equipment[k]), groups: keep.map(k => eq.groups[k]) }); },
+      toggle: i => {                                                // the first press records an empty preset
+        const presets = eq.presets.slice(), next = (presets[eq.preset] || STS.rules.blankPreset(eq.equipment)).slice();
+        next[i] = !next[i]; presets[eq.preset] = next; set({ presets });
+      },
       setGroup: (i, number) => { const groups = STS.rules.weaponGroups(eq.equipment, eq.groups); groups[i] = number; set({ groups }); }
     });
+    const presetButtons = Array.from({ length: count }, (_, k) => h('button', { type: 'button', class: 'btn btn-sm',
+      onclick: () => set({ preset: eq.preset === k ? null : k }) }));
     body.classList.add('equip');
     body.append(
+      h('div', { class: 'ctor-panel equip-presets', role: 'group', 'aria-label': 'Power presets' }, h('h2', null, 'Power presets'), presetButtons),
       h('div', { class: 'ctor-panel equip-plate' }, h('h2', null, 'Slots and equipment'), warnings, gear.el),
       h('div', { class: 'ctor-panel' }, h('label', null, 'Ship name', name), h('label', null, 'Hull', hull),
         h('button', { type: 'button', class: 'btn btn-sm btn-primary', onclick: exportJson }, 'Export JSON'), msg, stats),
@@ -85,7 +95,13 @@
       role.value = eq.config.role;
       for (const v of values) { v.input.value = STS.fleet.valueOf(eq.config, v.key); v.shown.textContent = v.input.value; }
       warnings.replaceChildren(...STS.fleet.roleWarnings(eq).map(t => h('p', { class: 'ctor-label' }, 'This ship ' + t + '.')));
-      gear.update(D.hulls[eq.hull], eq.equipment, eq.groups, eq.placement);
+      presetButtons.forEach((b, k) => {
+        b.textContent = 'Power Preset ' + (k + 1) + (k === 0 || eq.presets[k] ? '' : ' (empty)');
+        b.setAttribute('aria-pressed', String(eq.preset === k));
+      });
+      hull.disabled = eq.preset !== null;
+      gear.update(D.hulls[eq.hull], eq.equipment, eq.groups, eq.placement,
+        eq.preset === null ? null : eq.presets[eq.preset] || STS.rules.blankPreset(eq.equipment));
     }
     refresh();
     return () => { STS.ui.tooltip.hide(); body.classList.remove('equip'); };

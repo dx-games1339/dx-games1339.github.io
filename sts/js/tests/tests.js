@@ -66,6 +66,7 @@
     if (!root.STS.runner) require('../sim/runner.js');
     if (!root.STS.sim || !root.STS.sim.createClock) require('../sim/clock.js');
     if (!root.STS.view || !root.STS.view.fxMath) require('../view/fxMath.js');
+    if (!root.STS.view.hardpoints) require('../view/hardpoints.js');
     if (!root.STS.view.createGovernor) require('../view/perf.js');
     if (!root.STS.guard) require('../core/guard.js');
     if (!root.STS.settings) require('../core/settings.js');
@@ -108,6 +109,7 @@
     small_shield: { id: 'small_shield', type: 'shield', zone: 'interior', name: 'Small Shield', slots: 1, cost: 30, integrity: 100 },
     medium_shield: { id: 'medium_shield', type: 'shield', zone: 'interior', name: 'Medium Shield', slots: 3, cost: 90, integrity: 180 }
     }, product.shields);
+    for (const set of [weapons, shields]) for (const id of Object.keys(set)) set[id] = Object.assign({ powerOnTime: 10, powerOffTime: 8 }, set[id]);
     STS.data = freeze(Object.assign({}, product, { hulls, weapons, shields, equipment: Object.assign({}, weapons, shields, product.modules, product.devices) }));
   }
   function productData() { if (product) { STS.data = product; product = null; } }
@@ -932,13 +934,13 @@
       const w = duel(['small_cannon'], 300), c = w.byId.get('p1-a'); c.energy = 12;
       const x = SIM.combatView.tactical(w, c), cost = STS.rules.validateCraft({ hull: c.hull, equipment: c.equipment }).cost;
       const ok = x.name === c.hullDef.name && x.cost === cost && x.energy === 12 && x.visibility === Math.round(SIM.visibilityOf(w, c)) && !!x.role;
-      return (ok && STS.createSettings(null).get('tacticalInfo') === false && STS.createSettings(null).get('randomHullSeed') === false) || JSON.stringify(x);
+      return (ok && STS.createSettings(null).get('tacticalInfo') === 'off' && STS.createSettings(null).get('randomHullSeed') === false) || JSON.stringify(x);
     });
     t('Danger zones: off by default; drawn around the hull, around the light ball while a bloom runs, and not for a craft that is gone', () => {
       const at = (o) => STS.view.fxMath.dangerZoneCentre(Object.assign({ drawn: true, dissolving: false, destroyed: false, blooming: false }, o));
       const got = [STS.createSettings(null).get('dangerZones'), at({}), at({ blooming: true }), at({ blooming: true, drawn: false }),
         at({ destroyed: true }), at({ drawn: false }), at({ dissolving: true, blooming: true })].map(String).join();
-      return got === 'false,hull,ball,ball,null,null,null' || got;
+      return got === 'off,hull,ball,ball,null,null,null' || got;
     });
     t('the Tactical info ray tip is straight above the ship, and grows with the camera distance beyond 3000 u', () => {
       const M = STS.view.fxMath, at = (dist) => M.rayTip({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: dist }, { x: 0, y: 1, z: 0 }, 450);
@@ -1041,7 +1043,7 @@
     t('components: switching with a countdown, then off', () => {
       const s = viewed(['small_cannon'], {}), id = s.c.weapons[0].id, part = () => CV().components(s.w, s.c).parts[0]; SIM.switchParts(s.w, 'p1-a', [id], 'off'); const a = part();
       go(s.w, s.c.power.endTick - s.w.tick); const b = part();
-      return (a.state === 'switchingOff' && a.switchSeconds === DATA().rules.energy.powerSwitchSeconds && b.state === 'off' && b.switchSeconds === null) || JSON.stringify([a, b]);
+      return (a.state === 'switchingOff' && a.switchSeconds === DATA().equipment.small_cannon.powerOffTime && b.state === 'off' && b.switchSeconds === null) || JSON.stringify([a, b]);
     });
     t('components: Damaged loses the weapons and keeps the shield, Disabled loses both', () => {
       const s = viewed(['small_cannon', 'small_shield'], {}), states = () => CV().components(s.w, s.c).parts.map(p => p.state).join();
@@ -1094,7 +1096,7 @@
       const s = viewed(['small_cannon'], {}), id = s.c.weapons[0].id, row = () => CV().weaponRows(s.w, s.c)[0], seen = [row().phase];
       SIM.switchParts(s.w, 'p1-a', [id], 'off'); seen.push(row().phase); const left = row().seconds; go(s.w, s.c.power.endTick - s.w.tick); seen.push(row().phase);
       s.c.offlineUntil = s.w.tick + 100; seen.push(row().phase); SIM.setCondition(s.w, 'p1-a', 'damaged'); seen.push(row().phase);
-      return (seen.join() === 'idle,switching,off,offline,lost' && near(left, DATA().rules.energy.powerSwitchSeconds) === true) || seen.join() + ' ' + left;
+      return (seen.join() === 'idle,switching,off,offline,lost' && near(left, DATA().equipment.small_cannon.powerOffTime) === true) || seen.join() + ' ' + left;
     });
     t('converters: listed after the weapons, aiming then transferring, and grouped by their order', () => {
       const s = viewed(['small_cannon', 'energy_converter'], { hullA: 'mole' }), t2 = s.w.byId.get('p2-b'), v = s.c.converters[0]; s.w.byId.get('p2-b').x = s.c.x + 50;
@@ -2483,6 +2485,86 @@
       check('log ignores unknown events', STS.sim.logLine({ type: 'AimStarted' }) === null);
     }
     productData();
+    g('UI effects');
+    const memory = saved => { const mem = saved ? { 'sts-settings': JSON.stringify(saved) } : {}; return { getItem: k => mem[k] || null, setItem: (k, v) => { mem[k] = v; } }; };
+    const EFFECTS = ['halos', 'idRays', 'markers', 'targetArrows', 'shipRings', 'statusText', 'tacticalInfo', 'dangerZones', 'hardpoints'];
+    t('every effect takes off, all or selected and is remembered; true and false are refused', () => {
+      const st = memory(), a = STS.createSettings(st);
+      const bad = EFFECTS.filter(k => !a.set(k, 'selected') || a.set(k, true) || a.set(k, 'on') || STS.createSettings(st).get(k) !== 'selected');
+      return !bad.length || bad.join();
+    });
+    t('values saved by the old checkboxes are kept; an unticked Markers becomes Selected', () => {
+      const old = v => STS.createSettings(memory(Object.fromEntries(EFFECTS.map(k => [k, v]))));
+      const on = old(true), off = old(false);
+      const bad = EFFECTS.filter(k => k !== 'hardpoints' && (on.get(k) !== 'all' || off.get(k) !== (k === 'markers' ? 'selected' : 'off')));
+      return (!bad.length && on.get('hardpoints') === 'off') || bad.join() || 'hardpoints';
+    });
+    t('ticked groups add up: Selected and Favourite draw for both, and the mix is remembered', () => {
+      const f = STS.createFavourites(); f.toggle('b');
+      const v = STS.effectValue({ selected: true, favourite: true });
+      const got = ['a', 'b', 'c'].map(id => STS.effectShown(v, id, 'a', f)).join();
+      const st = memory(), kept = EFFECTS.every(k => STS.createSettings(st).set(k, v) && STS.createSettings(st).get(k) === v);
+      return (got === 'true,true,false' && kept) || got;
+    });
+    t('Favourite follows the star: marked it draws, unmarked it does not', () => {
+      const f = STS.createFavourites(), at = () => STS.effectShown('favourite', 'a', 'a', f);
+      const got = [at(), (f.toggle('a'), at()), (f.toggle('a'), at())].join();
+      return got === 'false,true,false' || got;
+    });
+    t('All draws for every craft, Selected for the selected one only, none for no craft', () => {
+      const s = STS.effectShown;
+      const got = [s('all', 'a', ''), s('selected', 'a', 'a'), s('selected', 'b', 'a'), s('selected', 'a', null), s('off', 'a', 'a')].join();
+      return got === 'true,true,false,false,false' || got;
+    });
+    g('Mount hardpoints');
+    {
+      const SM = STS.shipModel, HP = () => STS.view.hardpoints, POINTS = ['left', 'right', 'top'];
+      const mounted = () => Object.keys(DATA().hulls).filter(id => DATA().hulls[id].model.hardpoints > 0);
+      const inside = (b, p, slack) => ['x', 'y', 'z'].every(k => Math.abs(p[k] - b.c[k]) <= b.h[k] + slack);
+      const specs = () => mounted().flatMap(id => [SM.shipSpec(id), SM.seededSpec(id, 1), SM.seededSpec(id, 2)]);
+      t('hardpoint lines: one a firing point, from the hull outward through it, 30 u long', () => {
+        const { lift, line } = DATA().view.hardpoints;
+        return line >= 30 && mounted().every(id => {
+          const m = SM.shipSpec(id).mounts, got = HP().lines(m, lift, line);
+          return got.length === 3 * m.length && got.every((l, i) => {
+            const p = m[Math.floor(i / 3)][POINTS[i % 3]], axis = i % 3 === 2 ? 'y' : 'x', sign = i % 3 === 1 ? -1 : 1;
+            return ['x', 'y', 'z'].every(k => k === axis ? Math.abs((l.to[k] - l.from[k]) * sign - line) < 1e-9 && Math.abs((p[k] - l.from[k]) * sign - lift) < 1e-9
+              : l.from[k] === p[k] && l.to[k] === p[k]);
+          });
+        });
+      });
+      t('a hull has as many hardpoints as its model says, others none', () => Object.keys(DATA().hulls).every(id => SM.shipSpec(id).mounts.length === (DATA().hulls[id].model.hardpoints || 0)));
+      t('Raptor 2, Bastion 3, Stegadon 4', () => eq(['raptor', 'bastion', 'stegadon'].map(id => SM.shipSpec(id).mounts.length).join(), '2,3,4'));
+      t('the same seed gives the same hardpoints, another seed others', () => mounted().every(id => { const j = n => JSON.stringify(SM.seededSpec(id, n).mounts); return j(7) === j(7) && j(7) !== j(8); }));
+      t('the reference point is inside the hull; every firing point is outside all of it, one lift off a face', () => specs().every(s => s.mounts.every(m => s.boxes.some(b => inside(b, m.ref, 1e-9)) && POINTS.every(n => {
+        const axis = n === 'top' ? 'y' : 'x', sign = n === 'right' ? -1 : 1, p = m[n], back = Object.assign({}, p, { [axis]: p[axis] - sign * DATA().view.hardpoints.lift });
+        return !s.boxes.some(b => inside(b, p, 1e-9)) && s.boxes.some(b => inside(b, back, 1e-9)) && ['x', 'y', 'z'].every(k => k === axis || p[k] === m.ref[k]);
+      }))));
+      t('no two hardpoints share a firing point', () => specs().every(s => s.mounts.every((a, i) => s.mounts.slice(i + 1).every(b => POINTS.every(n => Math.hypot(a[n].x - b[n].x, a[n].y - b[n].y, a[n].z - b[n].z) > 0.5)))));
+      const times = (count, list) => { const q = HP().createSequencer(0.3); return list.map(at => { const k = q.next('a', count, at); return k.index + (k.backup ? 't' : ''); }).join(); };
+      t('hardpoints are used in turn and start over', () => eq(times(3, [0, 1, 2, 3, 4]), '0,1,2,0,1'));
+      t('a hardpoint used again too soon fires from its backup, then from its main point again', () => eq(times(3, Array(9).fill(5)), '0,1,2,0t,1t,2t,0,1,2'));
+      t('exactly the refire time apart is not too soon', () => eq(times(1, [0, 0.3, 0.5]), '0,0,0t'));
+      t('a quick shot after a charged one leaves from a main point', () => { const q = HP().createSequencer(0.3); q.next('a', 1, 5, true); return eq(q.next('a', 1, 5).backup, false); });
+      t('a lost charge gives its hardpoint back', () => { const q = HP().createSequencer(0.3); q.next('a', 3, 0); q.release(q.next('a', 3, 1)); const k = q.next('a', 3, 1); return (k.index === 1 && !k.backup) || JSON.stringify(k); });
+      // a hull of the test's own: one hardpoint in a 2 x 2 x 2 cube, and walls that can be put in the way
+      const box = (x, y, z, hx, hy, hz) => ({ c: { x, y, z }, h: { x: hx, y: hy, z: hz } });
+      const rig = (...walls) => ({ boxes: [box(0, 0, 0, 1, 1, 1), ...walls], mounts: [{ ref: { x: 0, y: 0, z: 0 }, left: { x: 1.05, y: 0, z: 0 }, right: { x: -1.05, y: 0, z: 0 }, top: { x: 0, y: 1.05, z: 0 } }] });
+      const from = (spec, target, backup, keep) => HP().pick(spec, { index: 0, backup: !!backup }, target, keep);
+      const LEFT = { x: 100, y: 0, z: 0 }, RIGHT = { x: -100, y: 0, z: 0 }, AHEAD = { x: 0, y: 0, z: 100 }, BELOW = { x: 0, y: -100, z: 0 };
+      t('the main point is the side that faces the target', () => eq(from(rig(), LEFT) + from(rig(), RIGHT), 'leftright'));
+      t('a side with no line of sight is passed over for the other, then for the top', () => {
+        const noLeft = box(1.5, 0, 3, 0.6, 5, 0.5), noRight = box(-1.5, 0, 3, 0.6, 5, 0.5);
+        return eq([from(rig(noLeft), AHEAD), from(rig(noLeft, noRight), AHEAD)].join(), 'right,top');
+      });
+      t('with no line of sight at all the top fires through the hull', () => eq(from(rig(), BELOW) === 'top' || HP().blocked(rig(), rig().mounts[0].top, BELOW), true));
+      t('a backup shot takes the top if it sees the target, else a side', () => eq([from(rig(), LEFT, true), from(rig(box(0, 3, 0, 2.5, 0.5, 5)), { x: 100, y: 100, z: 0 }, true)].join(), 'top,left'));
+      t('a point already aimed from is kept while it sees the target', () => eq([from(rig(), AHEAD, false, 'right'), from(rig(), LEFT, false, 'right')].join(), 'right,left'));
+      t('a charging weapon takes the next hardpoint and always its top, even with the top blocked and a side clear', () => {
+        const q = HP().createSequencer(0.3), spec = rig(box(0, 3, 0, 2.5, 0.5, 5)), k = q.next('a', 1, 0, true);
+        return eq(HP().pick(spec, k, { x: 100, y: 100, z: 0 }) + HP().pick(spec, k, LEFT, 'left'), 'toptop');
+      });
+    }
     g('Weapon codes');
     {
       const code = STS.rules.weaponCode, w = (id, name) => ({ id, name });

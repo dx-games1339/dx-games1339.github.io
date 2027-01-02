@@ -11,6 +11,9 @@
       const hint = (id, text) => h('p', { class: 'hint', id }, text);
       const check = (key, label) => h('label', { class: 'chk' },
         h('input', { type: 'checkbox', id: 'set-' + key, checked: S.get(key), 'aria-describedby': 'set-' + key + '-hint', onchange: e => S.set(key, e.target.checked) }), label);
+      // the effects of the battle's "UI effects" panel: the same checkboxes, saved in the same place
+      const effect = (key, label, hintId) => h('div', { class: 'fx-set' }, STS.ui.effectHead(),
+        STS.ui.effectRow({ id: 'set-' + key, label, value: S.get(key), describedby: hintId, onchange: v => S.set(key, v) }).el);
       const trail = h('select', { id: 'set-idleTrailFade', 'aria-describedby': 'set-idleTrailFade-hint', onchange: e => S.set('idleTrailFade', +e.target.value) },
         STS.TRAIL_FADE_CHOICES.map(v => h('option', { value: v, selected: v === S.get('idleTrailFade') }, v === 1 ? 'Normal' : v + 'x faster')));
       const fps = h('select', { id: 'set-maxFps', 'aria-describedby': 'set-maxFps-hint', onchange: e => S.set('maxFps', +e.target.value) },
@@ -85,11 +88,11 @@
           h('div', null, check('asteroidHalo', 'Asteroid halos'), hint('set-asteroidHalo-hint', 'A soft glow behind rock asteroids when the camera looks towards their sun. Looks only.')),
           slider('asteroidHaloOpacity', 'Halo opacity', 0, 1, percent, 'Lower it if dense fields look milky from far away. 0% draws no halos.'),
           slider('asteroidHaloSize', 'Halo size', 0.5, 2, v => v.toFixed(2) + 'x', 'Size of a halo against its rock. Smaller halos are cheaper to draw.'),
-          h('div', null, check('targetArrows', 'Targeting arrows'), hint('set-targetArrows-hint', 'Arrows on the battle map from each craft to where it is moving and to the enemy it is attacking.')),
+          h('div', null, effect('targetArrows', 'Targeting arrows', 'set-targetArrows-hint'), hint('set-targetArrows-hint', 'Arrows on the battle map from each craft to where it is moving and to the enemy it is attacking.')),
           h('div', null, h('div', { class: 'ctl' }, h('label', { for: 'set-targetArrowOpacity' }, 'Targeting arrows opacity'), h('div', null, opacity, ' ', opacityOut))),
           h('div', null, h('div', { class: 'ctl' }, h('label', { for: 'set-ringOpacity' }, 'Ship circle opacity'), h('div', null, ring, ' ', ringOut)), hint('set-ringOpacity-hint', 'The flat circle around every ship. 0% hides it; the circle of the chosen ship stays.')),
-          h('div', null, check('idRays', 'Show identification rays'), hint('set-idRays-hint', 'A vertical team-coloured ray on every craft.')),
-          h('div', null, check('halos', 'Show ship halos'), hint('set-halos-hint', 'A soft team-coloured glow around every craft.')),
+          h('div', null, effect('idRays', 'Identification rays', 'set-idRays-hint'), hint('set-idRays-hint', 'A vertical team-coloured ray on the ticked craft.')),
+          h('div', null, effect('halos', 'Ship halos', 'set-halos-hint'), hint('set-halos-hint', 'A soft team-coloured glow around the ticked craft.')),
           tuneGroup('Identification ray settings', STS.view.fxControls.rays, 'Reset ray settings'),
           tuneGroup('Ship outline settings', STS.view.fxControls.halos, 'Reset outline settings'),
           h('div', null, h('button', { type: 'button', class: 'btn btn-danger', id: 'set-clearStorage', 'aria-describedby': 'set-clearStorage-hint', onclick: clearAll }, 'Clear storage'),

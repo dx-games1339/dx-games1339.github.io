@@ -209,7 +209,7 @@
     t('every module has capacity, generation, slots and a cost', () => num(D9().modules, ['energyMax', 'generation', 'slots', 'cost']) === true && Object.values(D9().modules).every(m => m.type === 'module' && m.zone === 'interior'));
     t('the Energy Converter is a device that fits either slot kind', () => { const c = D9().devices.energy_converter; return eq([c.type, c.kind, c.zone].join(), 'device,converter,any') && num(Object.values(D9().devices).filter(d => d.kind === 'converter'), ['transferRate', 'range', 'aimTime', 'slots', 'cost']) === true; });
     t('equipment holds every module and device', () => Object.keys(D9().modules).concat(Object.keys(D9().devices)).every(id => D9().equipment[id] === (D9().modules[id] || D9().devices[id])));
-    t('the energy rules are positive numbers', () => ['offlineSeconds', 'powerSwitchSeconds', 'upkeepPeriod', 'shotLogSeconds'].every(k => D9().rules.energy[k] > 0));
+    t('the energy rules are positive numbers', () => ['offlineSeconds', 'presetCount', 'presetSeconds', 'upkeepPeriod', 'shotLogSeconds'].every(k => D9().rules.energy[k] > 0));
     t('modules and devices cost their price and take slots like any part', () => { const ids = ['c1_reactor', 'energy_converter'], v = ER.validateCraft({ hull: 'firefly', equipment: ids });
       return (v.ok && v.cost === D9().hulls.firefly.cost + ids.reduce((s, id) => s + D9().equipment[id].cost, 0) && v.slotsUsed === ids.reduce((s, id) => s + D9().equipment[id].slots, 0)) || JSON.stringify(v); });
     t('interior modules do not spill into exterior slots', () => !ER.validateCraft({ hull: 'firefly', equipment: Array(D9().hulls.firefly.slots.interior + 1).fill('c1_battery') }).ok);
@@ -304,13 +304,57 @@
       const r = Object.assign({}, w.shotLog[0]), one = w.shotLog.length; EN.clearTarget(w, 'a', 0); ED.run(w, STS.data.rules.energy.shotLogSeconds); const kept = w.shotLog.length; ED.run(w, w.dt);
       return (one === 1 && kept === 1 && !w.shotLog.length && eq([r.shooterId, r.targetId, r.shooterTeam].join(), 'a,b,0') === true) || [one, kept, w.shotLog.length].join(); });
 
+    g('Power presets');
+    const PS = () => STS.data.rules.energy.presetSeconds;
+    /** Two small cannons, a medium one and a shield on a Bastion; preset 1 as it starts, preset 2 with the cannons turned round. */
+    const bastion = presets => {
+      const gear = ['c1_cannon', 'c1_cannon', 'c1_medium_cannon', 'c1_shield', 'c1_battery'];
+      const w = ED.world([{ id: 'p1-a', team: 0, x: 500, y: 500, hull: 'bastion', eq: gear }], { autonomy: false }), c = w.crafts[0];
+      c.powerPresets = presets || [[true, true, false, true, null], [false, false, true, true, null], null, null];
+      const guns = c.weapons.map(x => x.id);
+      return { w, c, guns, apply: n => STS.sim.actions.set(w, c.id, { type: 'switchPreset', params: { preset: n } }),
+        usable: () => c.weapons.map(x => STS.sim.weaponUsable(c, x)).join() };
+    };
+    t('applying an empty preset is refused', () => { const s = bastion([null, null, null, null]), r = s.apply(1);
+      return (!r.ok && !s.c.presetRun && !s.c.actions.length) || JSON.stringify(r); });
+    const started = powerPresets => { const b = ED.battle([{ id: 'p1-a', team: 0, x: 500, y: 500, hull: 'bastion', eq: ['c1_cannon', 'c1_shield', 'c1_battery'] }]);
+      b.crafts[0].powerPresets = powerPresets; return STS.sim.createWorld(b, 1, { autonomy: false }).crafts[0]; };
+    t('a craft starts in its first preset', () => { const c = started([[false, false, null]]);
+      return eq([c.partsOff.length, STS.sim.shieldOn(c), c.shield.max, c.shield.integrity].join(), '2,false,0,0'); });
+    t('an empty first preset becomes everything on', () => { const c = started(undefined);
+      return eq(JSON.stringify([c.partsOff, c.powerPresets]), '[[],[[true,true,null],null,null,null]]'); });
+    t('only the parts that change are unusable during the countdown', () => { const s = bastion(); s.c.partsOff = [s.guns[2]]; s.apply(1); ED.run(s.w, PS() - 1);
+      return eq([s.usable(), s.c.presetRun.parts.length, s.c.partsOff.join(), STS.sim.shieldOn(s.c)].join('|'), ['false,false,false', 3, s.guns[2], true].join('|')); });
+    t('after the countdown each part switches in its own time', () => { const s = bastion(); s.c.partsOff = [s.guns[2]]; s.apply(1);
+      const off = STS.data.equipment.c1_cannon.powerOffTime, on = STS.data.equipment.c1_medium_cannon.powerOnTime;
+      ED.run(s.w, PS() + off + 0.1); const mid = s.c.partsOff.slice().sort().join(); ED.run(s.w, on - off);
+      return eq([mid, s.c.partsOff.slice().sort().join(), s.usable(), s.c.presetRun, s.c.actions.length].join('|'),
+        [s.guns.join(), s.guns.slice(0, 2).join(), 'false,false,true', null, 0].join('|')); });
+    t('a shield that is going off gives nothing during the countdown but still draws upkeep', () => { const s = bastion([[true, true, true, false, null], null, null, null]);
+      const use = STS.sim.energyUse(s.w, s.c); s.apply(0);
+      return eq([STS.sim.shieldOn(s.c), s.c.shield.max, s.c.partsOff.length, near10(STS.sim.energyUse(s.w, s.c), use)].join(), 'false,0,0,true'); });
+    t('while a preset is applied the other parts can be switched by hand, the changing ones cannot', () => { const s = bastion(), sh = s.c.id + '-s0'; s.apply(1);
+      const cells = STS.sim.selfMenu(s.w, s.c.id, true).cells, held = STS.sim.switchParts(s.w, s.c.id, [s.guns[0]], 'off').ok;
+      const free = STS.sim.actions.set(s.w, s.c.id, { type: 'switchOff', params: { partIds: [sh] } }).ok; ED.run(s.w, PS() + 20);
+      return eq([cells[s.guns[0]].switchOff.available, cells[sh].switchOff.available, held, free, s.c.partsOff.includes(sh), s.c.presetRun].join('|'), 'false|true|false|true|true|'); });
+    t('cancelling the order during the countdown changes nothing', () => { const s = bastion(), r = s.apply(1); ED.run(s.w, 5);
+      STS.sim.actions.cancel(s.w, s.c.id, r.action.uid); ED.run(s.w, PS() + 20);
+      return eq([s.c.presetRun, s.c.partsOff.length, s.usable()].join('|'), '|0|true,true,true'); });
+    t('a preset that changes nothing is done at once', () => { const s = bastion([[true, true, true, true, null], null, null, null]), r = s.apply(0);
+      return eq([r.ok, s.c.presetRun, s.c.actions.length].join('|'), 'true||0'); });
+    t('presets are kept in a ship file, and wrong ones are refused', () => {
+      const body = p => ({ hull: 'firefly', equipment: ['c1_cannon', 'c1_battery'], powerPresets: p, config: STS.fleet.defaultConfig() });
+      const read = p => STS.blueprint.parse(JSON.stringify(Object.assign({ format: 'sts-construct', version: 2, type: 'preset', name: 'x' }, body(p))));
+      const good = read([null, [false, null]]);
+      return eq([good.ok, JSON.stringify(good.doc.powerPresets), read([[true, true]]).ok, read([[true]]).ok].join('|'), 'true|[null,[false,null],null,null]|false|false'); });
+
     g('ED S12 power switching');
-    const SW = () => STS.data.rules.energy.powerSwitchSeconds;
+    const SW = () => STS.data.equipment.c1_cannon.powerOnTime, SWOFF = () => STS.data.equipment.c1_cannon.powerOffTime;   // SW is the longer
     const rig = () => { const x = duel(200, ['c1_shield']), a = x.w.byId.get('a'); return Object.assign(x, { a, id: a.weapons[0].id }); };
     const armed = () => { const x = solo(BASIC); return Object.assign(x, { gun: x.c.weapons[0].id, sh: x.c.id + '-s0' }); };
     t('the parts of a craft are its weapons and shield with their upkeep', () => { const { c, gun, sh } = armed(), p = EN.powerParts(c);
       return eq(JSON.stringify(p.map(q => [q.id, q.kind, q.upkeep, q.converter, q.off, q.busy])), JSON.stringify([[gun, 'weapon', W10().c1_cannon.energyUpkeep, false, false, false], [sh, 'shield', S10().c1_shield.energyUpkeep, false, false, false]])); });
-    t('a switch applies at its end, not before', () => { const { w, c, gun } = armed(); EN.switchParts(w, c.id, [gun], 'off'); ED.run(w, SW() - 0.1); const before = c.partsOff.length, busy = EN.powerParts(c)[0].busy; ED.run(w, 0.1);
+    t('a switch applies at its end, not before', () => { const { w, c, gun } = armed(); EN.switchParts(w, c.id, [gun], 'off'); ED.run(w, SWOFF() - 0.1); const before = c.partsOff.length, busy = EN.powerParts(c)[0].busy; ED.run(w, 0.1);
       return (before === 0 && busy && eq(c.partsOff.join(), gun) === true && c.power === null) || [before, c.partsOff].join(); });
     t('PowerSwitched is fired once', () => { const { w, c, gun } = armed(); w.events.drain(); EN.switchParts(w, c.id, [gun], 'off'); const ev = w.events.drain().concat(ED.run(w, SW() * 2));
       return eq([ED.ofType(ev, 'PowerSwitchStarted').length, ED.ofType(ev, 'PowerSwitched').length].join(), '1,1'); });
@@ -324,7 +368,7 @@
     const shields = (n, id) => { const x = solo(Array(n).fill(id || 'c1_shield'), 'raptor'); return Object.assign(x, { off: i => { EN.switchParts(x.w, x.c.id, [x.c.id + '-s' + i], 'off'); ED.run(x.w, SW()); }, on: i => { EN.switchParts(x.w, x.c.id, [x.c.id + '-s' + i], 'on'); ED.run(x.w, SW()); } }); };
     const pool = c => [c.shield.integrity, c.shield.max].join('/');
     const full = () => S10().c1_shield.integrity, two = () => Math.round(2 * full() * (1 - STS.data.rules.shield.stackPenalty));
-    t('switching the only shield off empties the shield at the end of the switch', () => { const { w, c } = shields(1); EN.switchParts(w, c.id, [c.id + '-s0'], 'off'); ED.run(w, SW() - 0.1); const before = pool(c); ED.run(w, 0.1);
+    t('switching the only shield off empties the shield at the end of the switch', () => { const { w, c } = shields(1); EN.switchParts(w, c.id, [c.id + '-s0'], 'off'); ED.run(w, SWOFF() - 0.1); const before = pool(c); ED.run(w, 0.1);
       return eq([before, pool(c)].join(), [full() + '/' + full(), '0/0'].join()); });
     t('switched on again it starts empty and has to recharge', () => { const x = shields(1); x.off(0); x.on(0); const start = x.c.shield.integrity; ED.run(x.w, 5);
       return (x.c.shield.max === full() && start < 1 && x.c.shield.integrity > start && x.c.shield.integrity < full()) || pool(x.c); });
@@ -349,7 +393,7 @@
       for (let n = 1; n <= 8; n++) { const defs = Array(n - 1).fill(a).concat(b), p = STS.rules.stackShields(defs), k = Math.max(0, 6 - n) / 5;
         if (p.max !== Math.round(((n - 1) * a.integrity + b.integrity) * k) || Math.abs(p.regen - n * k) > 1e-9) bad.push(n); }
       return !bad.length || 'wrong for ' + bad.join(); });
-    t('a call for other parts replaces the running switch', () => { const { w, c, gun, sh } = armed(); EN.switchParts(w, c.id, [gun], 'off'); ED.run(w, 5); const r = EN.switchParts(w, c.id, [sh], 'off'); ED.run(w, SW() - 0.1); const mid = c.partsOff.length; ED.run(w, 0.1);
+    t('a call for other parts replaces the running switch', () => { const { w, c, gun, sh } = armed(); EN.switchParts(w, c.id, [gun], 'off'); ED.run(w, 5); const r = EN.switchParts(w, c.id, [sh], 'off'); ED.run(w, SWOFF() - 0.1); const mid = c.partsOff.length; ED.run(w, 0.1);
       return (r.ok && mid === 0 && eq(c.partsOff.join(), sh) === true) || c.partsOff.join(); });
     t('a part already being switched is refused and its timer goes on', () => { const { w, c, gun } = armed(); EN.switchParts(w, c.id, [gun], 'off'); const end = c.power.endTick; ED.run(w, 3);
       return eq([EN.switchParts(w, c.id, [gun], 'on').reason, c.power.endTick, c.power.mode].join(), ['busy', end, 'off'].join()); });
@@ -419,6 +463,11 @@
       return got !== shared && got.factors.find(f => f.id === fid).value === r.def + 1 && shared.factors.find(f => f.id === fid).value === r.def && M().defOf(scout(), 'g', gid) === shared; });
     t('a bad key or a value out of range is refused', () => { const r = factorRow(), V = M().validateOverrides; let threw = false; try { M().num(scout(), 'c:nope'); } catch (e) { threw = true; }
       return threw && V('scout', { 'c:nope': 1 }).length === 1 && V('scout', { [r.key]: r.max + 1 }).length === 1 && V('scout', { [r.key]: r.def }).length === 0; });
+    t('main behaviour constants come first, at most ten, and are listed nowhere else', () => roles().every(r => {
+      const groups = M().schema(r), list = (STS.data.decisions.mainConstants || {})[r], keys = groups.flatMap(g => g.rows.map(x => x.key));
+      if (!list) return r === 'idle' || r + ': no list';
+      return (groups[0].id === 'main' && list.length <= 10 && eq(groups[0].rows.map(x => x.key).join(), list.map(x => x[0]).join()) === true
+        && new Set(keys).size === keys.length) || r; }));
     t('strength points are not a role constant', () => eq(M().schema('scout').flatMap(g => g.rows).some(r => r.key.startsWith('h:')), false));
 
     g('ED S13 converter');
@@ -969,7 +1018,7 @@
       return eq([off, hangar(w).stored.join(''), hangar(w).points.y].join(), 'takeIn,noEnergy,0,y,{},x,x,100'); }));
     t('switching the hangar off resets the points and stops it until it is on again', rules({}, () => { const w = make(), a = craft(w, 'a');
       const r = S.switchParts(w, 'a', ['a-h0'], 'off'); ED.run(w, 0.1); const busy = read(w), energy = a.energy; ED.run(w, 20); const off = [hangar(w).state, a.energy === energy].join();
-      S.switchParts(w, 'a', ['a-h0'], 'on'); ED.run(w, STS.data.rules.energy.powerSwitchSeconds + 9); const before = hangar(w).points.y; ED.run(w, 2);
+      S.switchParts(w, 'a', ['a-h0'], 'on'); ED.run(w, STS.data.equipment.c1_cannon.powerOnTime + 9); const before = hangar(w).points.y; ED.run(w, 2);
       return eq([r.ok, busy, off, before, hangar(w).points.y].join(), 'true,takeIn,off,0,y,{},x,off,true,,100'); }));
     t('the power parts and the console list a hangar as a part', rules({}, () => { const w = make(), a = craft(w, 'a');
       const row = S.powerParts(a).filter(p => p.kind === 'hangar').map(p => p.id).join();
@@ -1163,7 +1212,7 @@
     t('power switching ordered aboard finishes, one switch after the other', () => { const w = make(), a = nest(w);
       S.actions.set(w, 'a', { type: 'switchOff', params: { partIds: ['a-w0'] } });
       S.actions.set(w, 'a', { type: 'switchOff', params: { partIds: ['a-s0'] }, slot: 'power:second' });
-      ED.run(w, 2 * STS.data.rules.energy.powerSwitchSeconds + 1);
+      ED.run(w, 2 * STS.data.equipment.c1_cannon.powerOnTime + 1);
       return eq([a.partsOff.slice().sort().join(' '), a.actions.length, a.shield.max].join(), 'a-s0 a-w0,0,0'); });
     t('a cooldown runs out', () => { const w = make(), gun = w.byId.get('a').weapons[0];
       Object.assign(gun, { state: 'cooldown', cooldown: 4 }); nest(w); ED.run(w, 3.9); const before = gun.state; ED.run(w, 0.2);
@@ -1695,7 +1744,7 @@
     t('switching off scores each part by its upkeep and takes all above 0', () => { const p = setup().plan('powerOff');
       return eq(p.items.map(i => i.score.toFixed(1)).join() + '|' + p.payload.componentIds.length, '0.5,1.5|2'); });
     t('no part to switch: vetoed', () => eq(setup(['c1_cannon']).plan('powerOff', 'on').vetoed, true));
-    t('the placed task switches the parts after 10 s', () => { const s = setup(); s.place('powerOff', s.plan('powerOff')); ED.run(s.w, 9.8);
+    t('the placed task switches the parts after their power off time', () => { const s = setup(); s.place('powerOff', s.plan('powerOff')); ED.run(s.w, STS.data.equipment.c1_cannon.powerOffTime - 0.2);
       const before = s.me.partsOff.length; ED.run(s.w, 0.3); return eq([before, s.me.partsOff.length].join(), '0,2'); });
     t('DEMO-QUIRK 9.1: powerOff never scores above 0 as generated', () => { const s = setup(); s.me.mind.recharging = true;
       return M().evaluate(M().defOf(s.me, 't', 'powerOff').factors, Object.assign(M().snapshot(s.w, s.me), { me: s.me })).total < 0; });
@@ -3217,16 +3266,16 @@
       return eq([r.ok, started, s.c.x, s.c.actions.length, ends(ev)].join('|'), 'true|true|700|0|move:completed'); });
     t('move: a destination outside the map is refused and changes nothing', () => { const s = setup(), r = move(s, -5);
       return eq([r.ok, s.c.actions.length, s.c.dest, s.w.events.drain().length].join('|'), 'false|0||0'); });
-    t('switchOff and switchOn: each ends completed when the switch finishes', () => { const s = setup(), secs = STS.data.rules.energy.powerSwitchSeconds;
-      set(s, 'switchOff', { partIds: [gun(s)] }); const early = ends(ED.run(s.w, secs - 0.1)), off = ends(ED.run(s.w, 0.2)), wasOff = s.c.partsOff.includes(gun(s));
+    t('switchOff and switchOn: each ends completed when the switch finishes', () => { const s = setup(), secs = STS.data.equipment.c1_cannon.powerOnTime, off_ = STS.data.equipment.c1_cannon.powerOffTime;
+      set(s, 'switchOff', { partIds: [gun(s)] }); const early = ends(ED.run(s.w, off_ - 0.1)), off = ends(ED.run(s.w, 0.2)), wasOff = s.c.partsOff.includes(gun(s));
       set(s, 'switchOn', { partIds: [gun(s)] }); const on = ends(ED.run(s.w, secs + 0.1));
       return eq([early, off, wasOff, on, s.c.partsOff.length].join('|'), '|switchOff:completed|true|switchOn:completed|0'); });
     t('switch: waits while another switch runs, then does its own', () => { const s = setup(); S.switchParts(s.w, 'a', ['a-s0'], 'off');
       const r = set(s, 'switchOff', { partIds: [gun(s)] }), first = r.action.state;
-      ED.run(s.w, 2 * STS.data.rules.energy.powerSwitchSeconds + 0.2);
+      ED.run(s.w, 2 * STS.data.equipment.c1_cannon.powerOnTime + 0.2);
       return eq([first, s.c.partsOff.slice().sort().join(), s.c.actions.length].join('|'), 'waiting|' + ['a-s0', gun(s)].sort().join() + '|0'); });
     t('switch: cancelling it drops the unfinished switch', () => { const s = setup(), r = set(s, 'switchOff', { partIds: [gun(s)] });
-      A().cancel(s.w, 'a', r.action.uid); ED.run(s.w, STS.data.rules.energy.powerSwitchSeconds + 1);
+      A().cancel(s.w, 'a', r.action.uid); ED.run(s.w, STS.data.equipment.c1_cannon.powerOnTime + 1);
       return eq([s.c.power, s.c.partsOff.length].join('|'), '|0'); });
     t('placeMarker: places the marker and ends at once', () => { const s = setup(), r = set(s, 'placeMarker', { markerType: 'scoutedSafe', x: 900, y: 900 });
       const m = s.w.markers[0];
@@ -3257,7 +3306,7 @@
     t('offline: a marker and a switch wait for the craft to come back', () => { const s = setup(); s.c.offlineUntil = 50;
       set(s, 'placeMarker', { markerType: 'scoutedSafe', x: 900, y: 900 }); set(s, 'switchOff', { partIds: [gun(s)] });
       const before = [s.w.markers.length, s.c.power, s.c.actions.map(a => a.state).join()].join('|');
-      ED.run(s.w, 6 + STS.data.rules.energy.powerSwitchSeconds);
+      ED.run(s.w, 6 + STS.data.equipment.c1_cannon.powerOnTime);
       return eq([before, s.w.markers.length, s.c.partsOff.length, s.c.actions.length].join('|'), '0||paused,paused|1|1|0'); });
     t('Damaged removes a move and refuses a new one', () => { const s = setup(); move(s); s.w.events.drain(); S.setCondition(s.w, 'a', 'damaged');
       const ev = ED.run(s.w, 0.1);
@@ -3478,7 +3527,7 @@
       return eq(s.me.actions.map(a => [a.type, a.slot, a.params.distance].join(' ')).join(), 'shootAtDistance weapon:' + s.me.weapons[0].id + ' 500,shoot weapon:' + s.me.weapons[1].id + ' '); });
     t('attack on a converter: transfer', () => { const s = setup(['energy_converter']); s.attack('a');
       return eq([types(s), s.me.actions[0].slot].join(), 'transfer,converter:' + s.me.converters[0].id); });
-    t('power: switchOff and switchOn, each completing its task when the switch ends', () => { const s = setup(), id = s.me.weapons[0].id, secs = STS.data.rules.energy.powerSwitchSeconds;
+    t('power: switchOff and switchOn, each completing its task when the switch ends', () => { const s = setup(), id = s.me.weapons[0].id, secs = STS.data.equipment.c1_cannon.powerOnTime;
       s.power('off', [id]); const off = types(s), a = ends(ED.run(s.w, secs + 0.1)); s.power('on', [id]); const on = types(s), b = ends(ED.run(s.w, secs + 0.1));
       return eq([off, a, on, b, s.me.partsOff.length].join(), 'switchOff,completed,switchOn,completed,0'); });
     t('marker: placeMarker with the size, value and assignees of the task; the task completes', () => { const s = setup(); s.marker();
@@ -3791,7 +3840,7 @@
     t('own ship: one row per switchable part, with state and upkeep', () => { const s = setup(), m = s.self();
       return eq([m.rows.filter(r => r.slot !== 'hull').map(r => r.slot).join() === S.powerParts(s.me).map(p => p.id).join(), m.columns.map(c => c.type).join(';'),
         m.cells[s.gun].switchOff.available, m.cells[s.gun].switchOn.reason, /^upkeep /.test(m.cells[s.gun].switchOff.lines[1])].join(),
-        'true,switchOn;switchOff;explode;bloom,true,already on,true'); });
+        'true,switchOn;switchOff;switchPreset;explode;bloom,true,already on,true'); });
     t('own ship: a cell switches that part only', () => { const s = setup(), r = s.flip(s.gun, 'switchOff'), a = s.me.actions[0];
       return eq([r.ok, a.type, a.owner, a.params.partIds.join(';'), s.me.power.ids.join(';')].join(), [true, 'switchOff', '', s.gun, s.gun].join()); });
     t('one switch at a time: while it runs every cell is disabled, busy', () => { const s = setup(); s.flip(s.gun, 'switchOff');

@@ -367,6 +367,21 @@
   register('switchOn', powerType('on'));
   register('switchOff', powerType('off'));
 
+  // Switch preset (a hull order): the countdown and the switches after it run on the craft (energy.js). A preset that changes
+  // nothing is over at once. It takes the place of a switch order that is running.
+  register('switchPreset', { slotKind: 'preset', label: 'Hull', params: ['preset'], aboard: true,
+    check: (world, c, p) => (!(p.preset in c.powerPresets) ? 'unknown preset' : c.powerPresets[p.preset] ? null : 'nothing is recorded in that preset'),
+    step(world, c, a) { return a.started && !(c.presetRun && c.presetRun.uid === a.uid) ? 'completed' : null; },
+    apply(world, c, a) {
+      if (a.started) return 'running';
+      for (const other of list(c)) if (other.slot === 'power') remove(world, c, other, 'cancelled');
+      c.power = null;
+      a.started = true;
+      return sim.startPreset(world, c, a.params.preset, a.uid) ? 'running' : 'completed';
+    },
+    release(world, c, a, reason) { if (reason !== 'completed' && c.presetRun && c.presetRun.uid === a.uid) sim.cancelPreset(c); },
+  });
+
   // ---------- hangar ----------
   // The list of craft lives on the hangar (hangar.js: the cycles and the list edits work on it), so the action does not keep targetIds.
   // Ordering the same type again adds to the list; the cycle runs on. For deploy, the newest position is the one for the whole list.

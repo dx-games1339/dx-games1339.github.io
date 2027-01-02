@@ -6,14 +6,14 @@
 
   const TYPES = { move: 'Move', jump: 'Jump', keepDistance: 'Keep distance', shoot: 'Shoot', shootAtDistance: 'Shoot at distance', shootAtHitChance: 'Shoot at hit chance',
     shootTimes: 'Shoot N times', shootUntilHits: 'Shoot until N hits', transfer: 'Transfer', transferAmount: 'Transfer amount',
-    switchOn: 'Switch on', switchOff: 'Switch off', takeIn: 'Take in', deploy: 'Deploy', placeMarker: 'Place marker', placeTeamMarker: 'Team marker', assignMarker: 'Assign to marker', clearMarker: 'Clear marker', modifyMarker: 'Change marker' };
+    switchOn: 'Switch on', switchOff: 'Switch off', switchPreset: 'Switch preset', takeIn: 'Take in', deploy: 'Deploy', placeMarker: 'Place marker', placeTeamMarker: 'Team marker', assignMarker: 'Assign to marker', clearMarker: 'Clear marker', modifyMarker: 'Change marker' };
   const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
   const point = (x, y) => 'point ' + Math.round(x) + ', ' + Math.round(y);
   const markerName = type => { const m = STS.mind.data().markerTypes[type]; return m ? m.name : type; };
 
   /** slot -> the name of the component in it. */
   function slotNames(world, craft) {
-    const names = { move: 'Engines', power: 'Power', marker: 'Marker', teamMarker: 'Marker' };
+    const names = { move: 'Engines', power: 'Power', preset: 'Hull', marker: 'Marker', teamMarker: 'Marker' };
     for (const type of ['shoot', 'transfer', 'takeIn']) for (const r of sim.actions.assignees(world, craft, type)) names[r.slot] = r.label;
     return names;
   }
@@ -46,6 +46,7 @@
       : p.distance != null ? Math.round(p.distance) : p.hitChance != null ? Math.round(p.hitChance) + '%'
       : p.times != null ? count(p.times, 'shot') : p.hits != null ? count(p.hits, 'hit') : p.amount != null ? Math.round(p.amount) + ' energy'
       : p.partIds ? partNames(craft, slotNames(world, craft), p.partIds)
+      : p.preset != null ? 'Preset ' + (p.preset + 1)
       : order.type === 'placeMarker' ? markerName(p.markerType) + (p.x != null ? ' at ' + point(p.x, p.y) : ' on ' + p.targetId) : p.markerId != null ? p.markerId : '';
     const target = p.targetId != null && order.type !== 'placeMarker' ? ' \u2192 ' + p.targetId : '';
     return (TYPES[order.type] || order.type) + (value === '' ? '' : ' (' + value + ')') + target;
@@ -75,6 +76,7 @@
     if (a.type === 'move' || a.type === 'jump') target = point(p.x, p.y);
     else if (a.type === 'takeIn' || a.type === 'deploy') ({ target, progress } = hangarText(world, hangarIn(craft, a.slot)));
     else if (p.partIds) target = partNames(craft, names, p.partIds);
+    else if (p.preset != null) target = 'Preset ' + (p.preset + 1);
     else if (a.type === 'placeMarker') target = markerName(p.markerType) + (p.x != null ? ' at ' + point(p.x, p.y) : ' on ' + p.targetId);
     else if (p.markerId != null) target = p.markerId;
     else if (a.type === 'placeTeamMarker') progress = '';
@@ -327,7 +329,8 @@
       const upkeep = 'upkeep ' + Math.round(part.upkeep * 100) / 100 + '/s';
       for (const { type } of columns) {
         const same = part.off === (type === 'switchOff');
-        const reason = craft.power ? 'busy' : same ? 'already ' + state : null;
+        const held = part.busy && !(craft.power && craft.power.ids.includes(part.id));   // busy with the preset being applied
+        const reason = held ? 'applying a preset' : craft.power ? 'busy' : same ? 'already ' + state : null;
         const first = reason === 'busy' ? 'busy, ' + state : reason || 'now ' + state;
         cells[part.id][type] = { available: !reason, reason, info: null, value: null, lines: [first, upkeep] };
       }
@@ -341,12 +344,17 @@
           lines: order ? [TYPES[order.type] + ', ' + h.targets.length + ' listed', 'cancel it'] : [reason] };
       }
     }
-    // the hull row: debug commands, not actions of the craft
+    // the hull row: Switch preset, then the debug commands, which are not actions of the craft
+    const recorded = craft.powerPresets.some(Boolean), running = craft.presetRun;
+    columns.push({ type: 'switchPreset', label: TYPES.switchPreset, field: 'Preset' });
     columns.push({ type: 'explode', label: 'Explode', field: null }, { type: 'bloom', label: 'Bloom', field: null });
     const blooming = craft.condition === 'bloom';
     rows.push({ slot: 'hull', label: 'Hull' });
     const held = craft.aboard ? 'it is aboard' : null, noBloom = held || (blooming ? 'already in bloom' : null);
     cells.hull = {
+      switchPreset: { available: recorded, reason: recorded ? null : 'no preset recorded', info: null, value: null,
+        options: craft.powerPresets.map((p, i) => ({ value: i, label: 'Preset ' + (i + 1) + (p ? '' : ' (empty)') })),
+        lines: recorded ? [running ? 'applying Preset ' + (running.preset + 1) : 'choose a preset'] : ['no preset recorded'] },
       explode: { available: !held, reason: held, info: null, value: null, lines: [held || 'destroy now'] },
       bloom: { available: !noBloom, reason: noBloom, info: null, value: null, lines: [noBloom || 'reactor bloom'] }
     };
@@ -354,7 +362,7 @@
   }
 
   /** A cell of selfMenu was chosen: switch that part only, or cancel that hangar's order. Returns { ok, action?, reason? }. */
-  function chooseSelf(world, craftId, partId, type, debug) {
+  function chooseSelf(world, craftId, partId, type, debug, value) {
     const menu = selfMenu(world, craftId, debug), cell = menu && menu.cells[partId] && menu.cells[partId][type];
     if (!cell) return { ok: false, reason: 'not possible' };
     if (!cell.available) return { ok: false, reason: cell.reason };
@@ -362,6 +370,7 @@
       const order = world.byId.get(craftId).actions.find(a => a.slot === 'hangar:' + partId);
       return sim.actions.cancel(world, craftId, order.uid);
     }
+    if (type === 'switchPreset') return sim.actions.set(world, craftId, { type, params: { preset: value } });
     if (partId === 'hull') return { ok: sim.debugHull(world, world.byId.get(craftId), type) };
     return sim.actions.set(world, craftId, { type, params: { partIds: [partId] } });
   }
